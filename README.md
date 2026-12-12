@@ -1,0 +1,40 @@
+# RAINAI Data Mapping Studio
+
+An AI agent that drafts source-to-target mapping (STM) specs, explains each
+mapping with evidence, lets a reviewer approve or correct it, and turns the
+approved spec into load SQL that can be validated and deployed.
+
+## Layout
+
+```
+rainai/
+├── backend/            FastAPI service + mapping agent (Python 3.11+)
+│   ├── app/
+│   │   ├── main.py         app factory, mounts /v1 and serves the UI
+│   │   ├── config.py       settings (env vars, RAINAI_*)
+│   │   ├── api/routes/     one module per /v1 resource
+│   │   ├── agent/          profiling, matching, rules, SQL generation
+│   │   ├── models/         Pydantic models (spec schema, jobs, deployments)
+│   │   ├── services/       job orchestration, validation, deployment
+│   │   └── storage/        job / spec / library persistence
+│   └── tests/
+├── frontend/           Angular app (stages: discover → map → transform → validate → deploy)
+├── samples/            sample inputs and a reference spec (CRM.CUSTOMER_MASTER → DW.DIM_CUSTOMER)
+├── docs/               architecture, API and spec schema
+└── reference-build/    the currently published build, kept for reference while sources are rebuilt
+```
+
+## Quick start
+
+```bash
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
+uvicorn app.main:app --reload        # http://127.0.0.1:8000/docs
+pytest
+```
+
+```bash
+cd frontend && npm install && npm start   # http://localhost:4200, proxies /v1 to :8000
+```
+
+Without a backend, the UI runs in demo mode from the spec embedded in
+`index.html` (`window.STM_API = null`).

@@ -1,0 +1,16 @@
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+
+/* Design tokens carried over from the published build */
+:root {
+  --ink:#14181F; --ink2:#2B323C; --muted:#4E5866; --faint:#5F6C7D;
+  --line:#C9D7E6; --line2:#DFE8F2; --bg:#DCE7F3; --card:rgba(247,251,255,.78); --head:#E5EEF8;
+  --teal:#0B7A75; --teal2:#086560; --tbg:#D6EDEE; --tline:#A9D5D6;
+  --rail:#13233A; --rail2:#1F3452;
+  --ok:#1E7A46; --okbg:#E2F3E8; --amb:#8A5300; --ambbg:#FDF0D8; --red:#B4232A; --redbg:#FCE6E6;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 13px/1.45 'IBM Plex Sans', system-ui, sans-serif; }
+code, pre { font-family: 'IBM Plex Mono', monospace; }

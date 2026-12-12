@@ -1,0 +1,5 @@
+project,source,target,rule
+Card Services Migration,CUSTNO,CUSTOMER_ID,TRIM(CUSTNO)
+Loans Data Hub,FIRST_NM,FIRST_NAME,TRIM(FIRST_NM)
+Loans Data Hub,LAST_NM,LAST_NAME,TRIM(LAST_NM)
+Loans Data Hub,BIRTH_DT,BIRTH_DATE,"TO_DATE(BIRTH_DT, 'yyyyMMdd')"

@@ -1,0 +1,21 @@
+# API (/v1)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET  | /v1/connections | Named database connections (names only) |
+| POST | /v1/mapping-jobs | Start a job: target schema plus source files or a connection (multipart) |
+| GET  | /v1/mapping-jobs/{job_id} | Job status |
+| GET  | /v1/specs/{job_id} | The mapping spec |
+| POST | /v1/specs/{job_id}/reviews | Send decisions; the agent resumes and returns the load SQL |
+| POST | /v1/specs/{job_id}/validation-runs | Load a test copy and reconcile it |
+| GET  | /v1/environments | Deployment targets and whether each is configured |
+| POST | /v1/deployments | Deploy to DEV, TEST or PROD (PROD needs an approver) |
+| GET  | /v1/library | Saved mappings used as evidence |
+| POST | /v1/library | Save approved mappings |
+
+Multipart fields for `POST /v1/mapping-jobs`: `target_schema` (required),
+`source_system`, then either `source_schema` + `source_sample` (files) or
+`source_connection` + `source_table` (database), plus optional `history`,
+`reference`, `reference_name`.
+
+Interactive docs: http://127.0.0.1:8000/docs
