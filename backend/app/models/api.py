@@ -13,17 +13,19 @@ class Job(BaseModel):
     inputs: dict = {}
     spec: Spec | None = None
     sql: str | None = None
+    problems: list[str] = []
+    notes: list[str] = []
 
 
 class ReviewDecision(BaseModel):
-    target_column: str
-    decision: Literal["approved", "rejected", "edited"]
+    decision: Literal["approve", "edit", "reject"]
     expression: str | None = None
     comment: str | None = None
 
 
 class ReviewRequest(BaseModel):
-    decisions: list[ReviewDecision]
+    decisions: dict[str, ReviewDecision]  # keyed by target column
+    include_recommended: bool = True  # also load recommended rows nobody decided on
     reviewer: str | None = None
 
 
@@ -34,8 +36,8 @@ class DeploymentRequest(BaseModel):
 
 
 class LibraryEntry(BaseModel):
-    source: str
-    target: str
+    source_column: str
+    target_column: str
     rule: str | None = None
     project: str
 

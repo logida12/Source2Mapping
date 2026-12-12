@@ -24,7 +24,8 @@ def get_spec(job_id: str) -> Spec:
 def submit_review(job_id: str, review: ReviewRequest) -> dict:
     """Send decisions; the agent resumes and returns the load SQL."""
     job = jobs.apply_review(_job(job_id), review)
-    return {"job_id": job.job_id, "status": job.status, "spec": job.spec, "sql": job.sql}
+    return {"job_id": job.job_id, "status": job.status, "spec": job.spec, "sql": job.sql,
+            "problems": job.problems, "notes": job.notes}
 
 
 @router.post("/{job_id}/validation-runs")

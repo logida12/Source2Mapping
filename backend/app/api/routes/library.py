@@ -14,7 +14,8 @@ def list_library() -> dict:
 
 @router.post("")
 def add_to_library(req: LibraryAddRequest) -> dict:
-    existing = {(e.source, e.target, e.project) for e in store.library}
-    new = [e for e in req.entries if (e.source, e.target, e.project) not in existing]
+    existing = {(e.source_column, e.target_column, e.project) for e in store.library}
+    new = [e for e in req.entries
+           if (e.source_column, e.target_column, e.project) not in existing]
     store.library.extend(new)
     return {"added": len(new), "entries": store.library}
