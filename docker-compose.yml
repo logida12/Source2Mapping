@@ -1,0 +1,15 @@
+services:
+  rainai:
+    build: .
+    image: rainai-studio
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - rainai-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  rainai-data:

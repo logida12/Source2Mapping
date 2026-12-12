@@ -8,3 +8,4 @@ dist/
 .angular/
 .env
 backend/data/
+.sandbox-ca.crt

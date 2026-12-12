@@ -36,5 +36,23 @@ pytest
 cd frontend && npm install && npm start   # http://localhost:4200, proxies /v1 to :8000
 ```
 
+## Run with Docker
+
+One container serves the UI at `/` and the API at `/v1`:
+
+```bash
+docker compose up --build -d      # http://localhost:8000  (API docs: /docs)
+```
+
+Or without Compose:
+
+```bash
+docker build -t rainai-studio . && docker run -p 8000:8000 rainai-studio
+```
+
+Settings come from `.env` (copy `.env.example`). Data lives in the
+`rainai-data` volume. The image runs as a non-root user and has a
+`/healthz` health check.
+
 Without a backend, the UI runs in demo mode from the spec embedded in
 `index.html` (`window.STM_API = null`).
