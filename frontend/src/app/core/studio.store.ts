@@ -1,27 +1,261 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { Spec } from '../models/spec';
+import { toCsv } from './sql';
+import { Mapping, Spec, Status } from '../models/spec';
 
 export type Stage = 'discover' | 'map' | 'transform' | 'validate' | 'deploy' | 'library' | 'api';
+export type MapView = 'table' | 'lineage' | 'document';
+export type MapFilter = 'all' | 'recommended' | 'review' | 'gap' | 'unused';
+export type Env = 'DEV' | 'TEST' | 'PROD';
+export type Res = 'Pass' | 'Warning' | 'Fail' | 'Info' | 'Skipped';
+type Busy = 'job' | 'generate' | 'checks' | 'deploy' | 'library';
 
-/** App state shared by all pages: current job, spec, stage. */
+export interface Check { name: string; scope?: string; res: Res; detail: string; }
+export interface Preview { columns: string[]; rows: Record<string, unknown>[]; }
+export interface Run {
+  run_id: string; env: Env; target_table: string; started_at: string; duration_s: number; rows_written: number;
+  passed: boolean; simulated?: boolean; approved_by: string | null; checks: Check[]; preview: Preview;
+}
+export interface EnvInfo { name: Env; configured: boolean; needs_approver: boolean; }
+export interface LibraryEntry { source_column: string; target_column: string; rule: string | null; project: string; }
+interface Toast { text: string; undo?: () => void; }
+
+export const ENVS: Env[] = ['DEV', 'TEST', 'PROD'];
+export const isOpen = (m: Mapping) => m.status === 'review' || m.status === 'gap';
+export const isDecided = (m: Mapping) => m.status === 'approved' || m.status === 'rejected';
+const ORDER: Record<Status, number> = { gap: 0, review: 0, recommended: 1, approved: 2, rejected: 2 };
+const RANK: Record<Res, number> = { Fail: 0, Warning: 1, Pass: 2, Info: 3, Skipped: 4 };
+
+/** App state shared by all pages: current job, spec, decisions and results. */
 @Injectable({ providedIn: 'root' })
 export class StudioStore {
   readonly api = inject(ApiService);
   readonly stage = signal<Stage>('discover');
   readonly spec = signal<Spec | null>(null);
   readonly job = signal<string | null>(null);
+  readonly newJob = signal(false);
 
-  constructor() { if (!this.api.live) this.loadDemo(); }
+  readonly view = signal<MapView>('table');
+  readonly filter = signal<MapFilter>('all');
+  readonly query = signal('');
+  readonly selected = signal<string | null>(null);
+
+  readonly sql = signal<string | null>(null);
+  readonly problems = signal<string[]>([]);
+  readonly checks = signal<Check[] | null>(null);
+  readonly simulatedLoad = signal(false);
+  readonly env = signal<Env>('DEV');
+  readonly runs = signal<Run[]>([]);
+
+  readonly envs = signal<EnvInfo[]>([]);
+  readonly conns = signal<string[]>([]);
+  readonly library = signal<LibraryEntry[]>([]);
+  readonly libraryLoading = signal(false);
+  readonly busy = signal<Busy | null>(null);
+  readonly toast = signal<Toast | null>(null);
+
+  /** Mappings as the agent drafted them, for undo. */
+  private original = new Map<string, Mapping>();
+  private toastTimer?: ReturnType<typeof setTimeout>;
+
+  readonly mappings = computed(() => this.spec()?.mappings ?? []);
+  readonly current = computed(() => this.mappings().find(m => m.target_column === this.selected()) ?? null);
+  readonly counts = computed(() => {
+    const n = (s: Status) => this.mappings().filter(m => m.status === s).length;
+    const review = n('review'), gap = n('gap');
+    return { total: this.mappings().length, recommended: n('recommended'), review, gap, open: review + gap,
+      decided: n('approved') + n('rejected'), unused: this.spec()?.unused_source_columns.length ?? 0 };
+  });
+  readonly rows = computed(() => {
+    const f = this.filter(), q = this.query().trim().toLowerCase();
+    return this.mappings()
+      .filter(m => (f === 'all' || m.status === f)
+        && (!q || `${m.target_column} ${m.source_columns.join(' ')} ${m.rule_type} ${m.expression ?? ''}`.toLowerCase().includes(q)))
+      .sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+  });
+  readonly failed = computed(() => (this.checks() ?? []).filter(c => c.res === 'Fail').length);
+  readonly deployed = computed(() => new Set(this.runs().filter(r => r.passed).map(r => r.env)));
+  readonly done = computed<Record<Stage, boolean>>(() => ({
+    discover: !!this.spec(),
+    map: !!this.spec() && this.counts().open === 0,
+    transform: !!this.sql() && !this.problems().length,
+    validate: !!this.checks() && !this.failed(),
+    deploy: this.deployed().size > 0,
+    library: false, api: false,
+  }));
+  readonly unsaved = computed(() => {
+    const spec = this.spec();
+    if (!spec) return [];
+    const project = `${spec.source_table} → ${spec.target_table}`;
+    const key = (e: LibraryEntry) => `${e.source_column}|${e.target_column}|${e.project}`;
+    const saved = new Set(this.library().map(key));
+    return spec.mappings.filter(m => m.status === 'approved' && m.source_columns.length)
+      .map<LibraryEntry>(m => ({ source_column: m.source_columns[0], target_column: m.target_column, rule: m.expression, project }))
+      .filter(e => !saved.has(key(e)));
+  });
+
+  constructor() {
+    if (!this.api.live) { this.loadDemo(); return; }
+    this.api.get<{ environments: EnvInfo[] }>('/environments').then(r => this.envs.set(r.environments), e => this.fail(e));
+    this.api.get<{ connections: string[] }>('/connections').then(r => this.conns.set(r.connections), e => this.fail(e));
+    this.refreshLibrary();
+  }
 
   loadDemo(): void {
     const el = document.getElementById('spec-data');
     const spec = el?.textContent ? JSON.parse(el.textContent) : null;
-    if (spec) this.spec.set(spec);
+    if (spec) this.load(spec, null);
   }
 
-  async startJob(form: FormData): Promise<void> {
-    const res = await this.api.postForm<{ job_id: string; spec: Spec }>('/mapping-jobs', form);
-    this.job.set(res.job_id); this.spec.set(res.spec); this.stage.set('discover');
+  go(stage: Stage): void {
+    this.stage.set(stage);
+    if (stage === 'library') this.refreshLibrary();
+    window.scrollTo(0, 0);
+  }
+
+  notify(text: string, undo?: () => void): void {
+    clearTimeout(this.toastTimer);
+    this.toast.set({ text, undo });
+    this.toastTimer = setTimeout(() => this.toast.set(null), undo ? 7000 : 4000);
+  }
+  private fail(e: unknown): void { this.notify(e instanceof Error ? e.message : 'Something went wrong'); }
+
+  private async run(kind: Busy, work: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(kind);
+    try { await work(); } catch (e) { this.fail(e); } finally { this.busy.set(null); }
+  }
+
+  // ----- Job -----
+  startJob(form: FormData): Promise<void> {
+    return this.run('job', async () => {
+      const r = await this.api.postForm<{ job_id: string; spec: Spec }>('/mapping-jobs', form);
+      this.load(r.spec, r.job_id);
+    });
+  }
+
+  private load(spec: Spec, job: string | null): void {
+    this.original = new Map(spec.mappings.map(m => [m.target_column, m]));
+    this.spec.set(spec); this.job.set(job); this.newJob.set(false);
+    this.selected.set(null); this.filter.set('all'); this.query.set(''); this.view.set('table');
+    this.runs.set([]); this.env.set('DEV');
+    this.clearResults();
+  }
+
+  // ----- Review decisions -----
+  /** Generated SQL and checks no longer match once a decision changes. */
+  private clearResults(): void { this.sql.set(null); this.problems.set([]); this.checks.set(null); }
+
+  private setMappings(mappings: Mapping[]): void {
+    const spec = this.spec();
+    if (spec) this.spec.set({ ...spec, mappings });
+    this.clearResults();
+  }
+
+  /** Apply a decision, then move on to the next mapping that needs a person. */
+  private decide(column: string, patch: Partial<Mapping>, text: string): void {
+    const before = this.mappings(), at = before.findIndex(m => m.target_column === column);
+    this.setMappings(before.map(m => m.target_column === column ? { ...m, ...patch } : m));
+    this.notify(`${column} ${text}`, () => this.restore(before));
+    const all = this.mappings();
+    this.selected.set([...all.slice(at + 1), ...all.slice(0, at)].find(isOpen)?.target_column ?? null);
+  }
+  private restore(mappings: Mapping[]): void { this.setMappings(mappings); this.toast.set(null); }
+
+  approve(m: Mapping): void {
+    this.decide(m.target_column, { status: 'approved', reviewer_decision: 'approve', reviewer_comment: null }, 'approved');
+  }
+  reject(m: Mapping, reason: string): void {
+    this.decide(m.target_column, { status: 'rejected', reviewer_decision: 'reject', reviewer_comment: reason || null }, 'rejected');
+  }
+  saveEdit(m: Mapping, expression: string): void {
+    this.decide(m.target_column, {
+      expression, status: 'approved', reviewer_decision: 'edit',
+      rule_type: m.rule_type === 'business_rule_required' ? 'derived' : m.rule_type,
+    }, 'saved');
+  }
+  undo(m: Mapping): void {
+    const original = this.original.get(m.target_column);
+    if (original) this.setMappings(this.mappings().map(x => x.target_column === m.target_column ? original : x));
+  }
+  approveAll(): void {
+    const before = this.mappings(), n = this.counts().recommended;
+    this.setMappings(before.map(m => m.status === 'recommended' ? { ...m, status: 'approved', reviewer_decision: 'approve' } : m));
+    this.notify(`${n} approved`, () => this.restore(before));
+  }
+
+  // ----- Pipeline -----
+  generate(): Promise<void> {
+    return this.run('generate', async () => {
+      if (!this.job()) throw new Error('Start a job first');
+      // Send the expression with every decision, so redoing a job never keeps an edit that was undone.
+      const decisions = Object.fromEntries(this.mappings().filter(m => m.reviewer_decision).map(m => [m.target_column,
+        { decision: m.reviewer_decision, comment: m.reviewer_comment, expression: m.expression }]));
+      const r = await this.api.postJson<{ sql: string; problems: string[] }>(
+        `/specs/${this.job()}/reviews`, { decisions, include_recommended: true });
+      this.sql.set(r.sql); this.problems.set(r.problems); this.checks.set(null);
+    });
+  }
+
+  runChecks(): Promise<void> {
+    return this.run('checks', async () => {
+      const r = await this.api.postJson<{ checks: Check[]; simulated?: boolean }>(`/specs/${this.job()}/validation-runs`, {});
+      this.simulatedLoad.set(!!r.simulated);
+      this.checks.set([...this.specChecks(), ...r.checks].sort((a, b) => RANK[a.res] - RANK[b.res]));
+    });
+  }
+
+  /** Checks that only need the reviewed spec. */
+  private specChecks(): Check[] {
+    const used = this.mappings().filter(m => m.status === 'approved' || m.status === 'recommended');
+    const names = (ms: Mapping[]) => ms.map(m => m.target_column).join(', ');
+    const warned = (rx: RegExp) => used.filter(m => m.warnings.some(w => rx.test(w)));
+    const exposed = used.filter(m => m.pii && m.rule_type !== 'masking');
+    const lookups = warned(/missing from/), misfit = warned(/do not fit|rounds|overflows|not numeric|too short/);
+    return [
+      { name: 'SQL syntax', scope: 'Pipeline', res: this.problems().length ? 'Fail' : 'Pass', detail: this.problems().join(' ') || 'Parses without errors' },
+      { name: 'PII masked', scope: 'Privacy', res: exposed.length ? 'Fail' : 'Pass', detail: exposed.length ? `Not masked: ${names(exposed)}` : 'No unmasked PII' },
+      { name: 'Lookup codes', scope: 'Data', res: lookups.length ? 'Warning' : 'Pass', detail: lookups.flatMap(m => m.warnings).join(' ') || 'All codes found' },
+      { name: 'Type fit', scope: 'Target', res: misfit.length ? 'Warning' : 'Pass', detail: misfit.length ? `Check: ${names(misfit)}` : 'Types and lengths fit' },
+      { name: 'Unused columns', scope: 'Source', res: 'Info', detail: this.spec()?.unused_source_columns.join(', ') || 'None' },
+    ];
+  }
+
+  deploy(approver: string): Promise<void> {
+    return this.run('deploy', async () => {
+      const env = this.env();
+      const r = await this.api.postJson<Run>('/deployments', { job_id: this.job(), env, approved_by: approver || null });
+      this.runs.update(x => [r, ...x]);
+      this.notify(r.simulated ? `${env}: simulated, no data loaded` : r.passed ? `${env}: ${r.rows_written} rows loaded` : `${env}: checks failed`);
+    });
+  }
+
+  // ----- Library -----
+  async refreshLibrary(): Promise<void> {
+    if (!this.api.live) return;
+    this.libraryLoading.set(true);
+    try { this.library.set((await this.api.get<{ entries: LibraryEntry[] }>('/library')).entries); }
+    catch (e) { this.fail(e); } finally { this.libraryLoading.set(false); }
+  }
+  saveLibrary(): Promise<void> {
+    return this.run('library', async () => {
+      const r = await this.api.postJson<{ added: number; entries: LibraryEntry[] }>('/library', { entries: this.unsaved() });
+      this.library.set(r.entries);
+      this.notify(`${r.added} saved`);
+    });
+  }
+
+  // ----- Files -----
+  fileStem(): string { return (this.spec()?.target_table.split('.').pop() ?? 'mapping').toLowerCase(); }
+  download(name: string, text: string, type = 'text/plain'): void {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  exportCsv(): void { const s = this.spec(); if (s) this.download(`stm_${this.fileStem()}.csv`, toCsv(s), 'text/csv'); }
+  copy(text: string): void {
+    navigator.clipboard?.writeText(text).then(() => this.notify('Copied'), () => this.notify('Copy blocked by the browser'));
   }
 }

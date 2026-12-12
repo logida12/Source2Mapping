@@ -1,12 +1,68 @@
-import { Component, inject } from '@angular/core';
-import { StudioStore } from '../core/studio.store';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ENVS, Env, StudioStore } from '../core/studio.store';
+import { EmptyComponent } from '../shared/empty.component';
+import { IconComponent } from '../shared/icon.component';
+import { PreviewTableComponent } from '../shared/preview-table.component';
+import { ResultComponent } from '../shared/result.component';
 
-/** Deploy: DEV, TEST, PROD with approval */
+/** Deploy: DEV, then TEST, then PROD with an approver. */
 @Component({
   selector: 'app-deploy',
-  standalone: true,
-  template: `<section class="panel"><h2>Deploy: DEV, TEST, PROD with approval</h2><!-- TODO --></section>`,
+  imports: [EmptyComponent, IconComponent, PreviewTableComponent, ResultComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+  <div class="page">
+    <div class="pagehead"><h1>Deploy</h1>
+      @if (ready()) {
+        @if (needsApprover()) { <input class="input" style="width: 200px" placeholder="Approver" aria-label="Approver" [value]="approver()" (input)="approver.set($any($event.target).value)"> }
+        <button type="button" class="btn primary" [disabled]="!!s.busy() || !!blocked(s.env()) || (needsApprover() && !approver().trim())"
+          [title]="blocked(s.env())" (click)="s.deploy(needsApprover() ? approver().trim() : '')">
+          @if (s.busy() === 'deploy') { <span class="spin"></span> } @else { <app-icon name="deploy" /> }Deploy {{ s.env() }}</button>
+      }
+    </div>
+    @if (!ready()) {
+      <div class="card"><app-empty icon="deploy" [heading]="s.failed() ? 'Checks failed' : 'Not ready yet'" [text]="s.failed() ? 'Fix the failed checks first.' : 'Run the checks first.'">
+        <button type="button" class="btn primary" (click)="s.go('validate')">Validate</button></app-empty></div>
+    } @else {
+      <div class="envs" role="group" aria-label="Environment">
+        @for (e of envs; track e) {
+          <button type="button" class="card env" [attr.aria-pressed]="s.env() === e" (click)="s.env.set(e)">
+            <span class="grow"><b>{{ e }}</b><span class="small muted">{{ label(e) }}</span></span>
+            @if (s.deployed().has(e)) { <span class="flag c-ok"><app-icon name="check" /></span> }</button>
+        }
+      </div>
+      <section class="card clip"><div class="cardhead"><h2>Runs</h2></div>
+        @if (s.runs().length) {
+          <div class="scroll"><table>
+            <thead><tr><th scope="col">Run</th><th scope="col">Env</th><th scope="col">Started</th><th scope="col">Rows</th><th scope="col">Result</th></tr></thead>
+            <tbody>@for (r of s.runs(); track r.run_id) {
+              <tr><td class="mono">{{ r.run_id }}</td><td>{{ r.env }}</td><td class="num">{{ time(r.started_at) }}</td><td class="num">{{ r.rows_written.toLocaleString() }}</td>
+                <td>@if (r.simulated) { <span class="chip c-warn" title="No SQL was run and no data was loaded"><app-icon name="info" />Simulated</span> } @else { <app-result [res]="r.passed ? 'Pass' : 'Fail'" /> }</td></tr>
+            }</tbody></table></div>
+        } @else { <app-empty icon="clock" heading="No runs yet" text="Start with DEV." /> }
+      </section>
+      @if (s.runs()[0]; as r) { @if (r.preview.rows.length) {
+        <section class="card clip"><div class="cardhead"><h2>Preview</h2><span class="chip">{{ r.env }}</span></div><app-preview-table [data]="r.preview" /></section>
+      } }
+    }
+  </div>`,
 })
 export class DeployComponent {
   readonly s = inject(StudioStore);
+  readonly envs = ENVS;
+  readonly approver = signal('');
+  readonly ready = computed(() => !!this.s.checks() && !this.s.failed());
+  readonly needsApprover = computed(() => !!this.s.envs().find(e => e.name === this.s.env())?.needs_approver && !this.blocked(this.s.env()));
+
+  /** Why this environment cannot be deployed to yet; empty when it can. */
+  blocked(env: Env): string {
+    if (!this.s.envs().find(e => e.name === env)?.configured) return 'Not configured';
+    const before = ENVS[ENVS.indexOf(env) - 1];
+    return before && !this.s.deployed().has(before) ? `${before} first` : '';
+  }
+  label(env: Env): string {
+    const run = this.s.runs().find(r => r.env === env && r.passed);
+    return run ? (run.simulated ? 'Simulated ' : 'Live ') + this.time(run.started_at) : this.blocked(env) || 'Ready';
+  }
+  time(iso: string): string { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 }

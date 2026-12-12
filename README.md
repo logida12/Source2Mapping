@@ -21,7 +21,7 @@ rainai/
 ├── frontend/           Angular app (stages: discover → map → transform → validate → deploy)
 ├── samples/            sample inputs and a reference spec (CRM.CUSTOMER_MASTER → DW.DIM_CUSTOMER)
 ├── docs/               architecture, API and spec schema
-└── reference-build/    the currently published build, kept for reference while sources are rebuilt
+└── reference-build/    the earlier prebuilt UI, kept for reference
 ```
 
 ## Quick start
@@ -41,14 +41,18 @@ cd frontend && npm install && npm start   # http://localhost:4200, proxies /v1 t
 One container serves the UI at `/` and the API at `/v1`:
 
 ```bash
-docker compose up --build -d      # http://localhost:8000  (API docs: /docs)
+docker compose up --build -d      # http://127.0.0.1:8000  (API docs: /docs)
 ```
 
 Or without Compose:
 
 ```bash
-docker build -t rainai-studio . && docker run -p 8000:8000 rainai-studio
+docker build -t rainai-studio . && docker run -p 127.0.0.1:8000:8000 rainai-studio
 ```
+
+The image builds and serves `frontend/`. To serve the earlier prebuilt UI instead,
+build with `UI_BUILD=reference`.
+The port is bound to `127.0.0.1`, so only this machine can open the app.
 
 Settings come from `.env` (copy `.env.example`). Data lives in the
 `rainai-data` volume. The image runs as a non-root user and has a

@@ -1,10 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="ocean">
 <head>
   <meta charset="utf-8">
   <title>RAINAI Data Mapping Studio</title>
   <base href="./">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b7a75'/%3E%3Cpath d='M8 10h5c5 0 1 12 6 12h5M8 22h5M19 10h5' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <!-- Apply the saved theme before anything renders. Names match core/theme.service.ts. -->
+  <script>
+    try {
+      var t = localStorage.getItem('rainai-theme');
+      if (['ocean', 'midnight', 'sunset'].indexOf(t) >= 0) document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
   <!-- The agent server replaces this line with window.STM_API = '/v1' (live mode). -->
   <script>window.STM_API = window.STM_API || null;</script>
   <!-- Demo mode reads the spec from here; build step injects samples/crm_customer/spec.json -->

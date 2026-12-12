@@ -14,7 +14,10 @@
             "outputPath": "dist/rainai",
             "index": "src/index.html",
             "browser": "src/main.ts",
+            "polyfills": ["zone.js"],
             "tsConfig": "tsconfig.json",
+            "outputHashing": "all",
+            "optimization": { "scripts": true, "fonts": true, "styles": { "minify": true, "inlineCritical": false } },
             "assets": [{ "glob": "**/*", "input": "public" }],
             "styles": ["src/styles.css"]
           }

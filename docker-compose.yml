@@ -1,9 +1,12 @@
 services:
   rainai:
-    build: .
+    build:
+      context: .
+      args:
+        UI_BUILD: ${UI_BUILD:-source}  # or "reference" for the earlier prebuilt UI
     image: rainai-studio
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - path: .env
         required: false
