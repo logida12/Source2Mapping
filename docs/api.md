@@ -15,7 +15,7 @@
 
 Multipart fields for `POST /v1/mapping-jobs`: `target_schema` (required),
 `source_system`, then either `source_schema` + `source_sample` (files) or
-`source_connection` + `source_table` (database), plus optional `history`,
+`source_connection` + `source_table` (database, not available yet: returns 400), plus optional `history`,
 `reference`, `reference_name`.
 
 Interactive docs: http://127.0.0.1:8000/docs

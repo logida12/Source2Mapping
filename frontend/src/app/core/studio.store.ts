@@ -282,12 +282,15 @@ export class StudioStore {
     const names = (ms: Mapping[]) => ms.map(m => m.target_column).join(', ');
     const warned = (rx: RegExp) => used.filter(m => m.warnings.some(w => rx.test(w)));
     const exposed = used.filter(m => m.pii && m.rule_type !== 'masking');
-    const lookups = warned(/missing from/), misfit = warned(/do not fit|rounds|overflows|not numeric|too short/);
+    const lookups = warned(/missing from|lookup codes/), misfit = warned(/do not fit|rounds|overflows|not numeric|too short|order is unclear/);
+    const unchecked = warned(/^No sample rows: check (?!the lookup)/);
     return [
       { name: 'SQL syntax', scope: 'Pipeline', res: this.problems().length ? 'Fail' : 'Pass', detail: this.problems().join(' ') || 'Parses without errors' },
       { name: 'PII masked', scope: 'Privacy', res: exposed.length ? 'Fail' : 'Pass', detail: exposed.length ? `Not masked: ${names(exposed)}` : 'No unmasked PII' },
-      { name: 'Lookup codes', scope: 'Data', res: lookups.length ? 'Warning' : 'Pass', detail: lookups.flatMap(m => m.warnings).join(' ') || 'All codes found' },
-      { name: 'Type fit', scope: 'Target', res: misfit.length ? 'Warning' : 'Pass', detail: misfit.length ? `Check: ${names(misfit)}` : 'Types and lengths fit' },
+      { name: 'Lookup codes', scope: 'Data', res: lookups.length ? 'Warning' : 'Pass', detail: lookups.flatMap(m => m.warnings).join(' ') || (used.some(m => m.rule_type === 'lookup') ? 'All codes found' : 'No lookups used') },
+      { name: 'Type fit', scope: 'Target', res: misfit.length || unchecked.length ? 'Warning' : 'Pass',
+        detail: [misfit.length ? `Check: ${names(misfit)}.` : '', unchecked.length ? `No sample rows to check: ${names(unchecked)}.` : ''].filter(Boolean).join(' ')
+          || (this.spec()?.rows_profiled ? 'Types and lengths fit' : 'Declared types fit; there were no sample rows to check') },
       { name: 'Unused columns', scope: 'Source', res: 'Info', detail: this.unused().join(', ') || 'None' },
     ];
   }

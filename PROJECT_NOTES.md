@@ -20,9 +20,11 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 
 1. On **Discover**, choose **Files** and upload these from `samples/crm_customer/`:
    - Source schema: `source_schema.sql`
+   - Sample rows: `source_sample.csv` (made-up people; without it the agent cannot check dates and numbers)
    - Target schema: `target_schema.sql`
+   - Under **Options**: `history.csv`, `ref_customer_type.csv`, system code `CRM`, lookup table `REF.REF_CUSTOMER_TYPE`
 2. Click **Run agent**, then **Review**.
-3. On **Map**, approve the recommended rows and decide the other three. `RISK_CATEGORY` has no source column, so write a rule for it, for example `'LOW'`.
+3. On **Map**, approve the recommended rows and decide the rest. `RISK_CATEGORY` has no source column, so write a rule for it, for example `'LOW'`.
 4. Continue through **Transform**, **Validate** and **Deploy**.
 
 ## What changed
@@ -58,6 +60,16 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - **Top bar:** the job status is a button that goes to the next step.
 - Changing a mapping's source updates its PII flag, rule type and the unused column list, so the checks stay correct.
 
+### Mapping agent (13 December)
+- The agent now reads the uploaded files and maps them. It no longer returns a stored sample.
+- It reads `CREATE TABLE` files from Databricks, Snowflake, Postgres, SQL Server, Oracle, MySQL and BigQuery, or a CSV of columns.
+- It scores each source column on name, description, data fit and past mappings, then picks a rule and writes the SQL.
+- It warns about values that will not load: bad dates, non-numbers, text that is too long, missing lookup codes and empty required columns. Any warning sends the row to review.
+- Sensitive columns are always masked and reviewed, and their values are kept out of the spec.
+- Mappings saved to the Library are used as evidence in later jobs.
+- New test data: `samples/erp_orders/`. To teach the agent a new abbreviation, add it to `backend/app/agent/words.py`.
+- Fixed: undoing a decision after generating SQL left the old decision in the SQL.
+
 ## Where things are
 
 | What | Where |
@@ -72,10 +84,10 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 
 ## Not built yet
 
-- [ ] **Mapping agent:** every job returns the sample customer mapping, whatever files are uploaded. The `TODO` is in `backend/app/agent/pipeline.py`.
+- [ ] **Joins between source tables:** the agent maps one source table to one target table per job.
 - [ ] **Saved data:** jobs and the library are kept in memory (`backend/app/storage/store.py`) and are lost when the container restarts.
-- [ ] **Database connection:** the test load and deployments are simulated, and the listed connection is only a name.
-- [ ] **AI model:** `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
+- [ ] **Database connection:** the test load and deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
+- [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
 - [ ] **Login:** there is none. Add one, and HTTPS, before other people use the app.
 
 ## Commits

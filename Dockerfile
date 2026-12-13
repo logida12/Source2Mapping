@@ -30,7 +30,6 @@ COPY backend/app ./app
 RUN pip install --no-cache-dir . && useradd --create-home rainai && mkdir -p /app/data \
     && chown rainai /app/data
 
-COPY samples /app/samples
 COPY --from=ui /ui /app/ui
 
 USER rainai

@@ -15,11 +15,11 @@ Each candidate source column gets four signals in [0, 1]:
 
 | Signal   | What it measures                                        |
 |----------|---------------------------------------------------------|
-| name     | Column names after expanding abbreviations (FNAME → FIRST NAME) |
-| meaning  | Overlap of column descriptions (LLM/embeddings optional) |
+| name     | Column names after expanding abbreviations (FNAME → FIRST NAME). Words most columns share count less |
+| meaning  | Word overlap of column descriptions; left out when either is missing |
 | data_fit | Type and profiled-pattern compatibility                 |
-| history  | Same mapping approved in an earlier project             |
+| history  | Same mapping approved in an earlier project (a bonus; no penalty without it) |
 
 `total` is a weighted blend. Mappings at or above the threshold (default 95)
-are `recommended`; below it, `review`; with no viable source, `gap`.
+are `recommended`; below it, or with any warning, `review`; with no viable source, `gap`.
 PII columns are always `review` and masked.

@@ -1,10 +1,23 @@
 from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
+from app.agent.inputs import File, InputError
+from app.agent.pipeline import JobFiles
 from app.models.api import Job
 from app.services import jobs
 from app.storage.store import store
 
 router = APIRouter()
+MAX_BYTES = 20 * 1024 * 1024
+
+
+async def _file(upload: UploadFile | None) -> File | None:
+    if not upload or not upload.filename:
+        return None
+    data = await upload.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, f"{upload.filename} is larger than 20 MB.")
+    return File(upload.filename, data)
 
 
 @router.post("")
@@ -19,7 +32,9 @@ async def start_mapping_job(
     reference: UploadFile | None = None,
     reference_name: str | None = Form(None),
 ) -> dict:
-    """Start a job: target schema plus source files or a connection."""
+    """Start a job: target schema plus a source schema, sample rows, or both."""
+    if source_connection and not (source_schema or source_sample):
+        raise HTTPException(400, "Database connections are not set up yet. Upload the source schema as a file.")
     inputs = {k: v for k, v in {
         "target_schema": target_schema.filename,
         "source_system": source_system,
@@ -31,7 +46,15 @@ async def start_mapping_job(
         "reference": reference and reference.filename,
         "reference_name": reference_name,
     }.items() if v}
-    job = jobs.start_job(inputs)
+    files = JobFiles(
+        target_schema=await _file(target_schema), source_schema=await _file(source_schema),
+        source_sample=await _file(source_sample), history=await _file(history),
+        reference=await _file(reference), reference_name=reference_name,
+        source_system=(source_system or "").strip() or None, source_table=source_table)
+    try:
+        job = await run_in_threadpool(jobs.start_job, inputs, files)
+    except InputError as e:
+        raise HTTPException(400, str(e)) from e
     return {"job_id": job.job_id, "status": job.status, "inputs": inputs, "spec": job.spec}
 
 

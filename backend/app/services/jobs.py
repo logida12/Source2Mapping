@@ -1,20 +1,25 @@
 import uuid
 
 from app.agent import pipeline
+from app.agent.inputs import PastMapping
 from app.agent.sqlgen import render_insert, sql_problems
 from app.models.api import Job, ReviewRequest
 from app.storage.store import store
 
 
-def start_job(inputs: dict) -> Job:
+def start_job(inputs: dict, files: pipeline.JobFiles) -> Job:
     job = Job(job_id=f"job-{uuid.uuid4().hex[:8]}", status="running", inputs=inputs)
-    job.spec = pipeline.run(inputs)
+    files.library = [PastMapping(e.project, e.source_column, e.target_column, e.rule) for e in store.library]
+    job.draft = pipeline.run(files)
+    job.spec = job.draft.model_copy(deep=True)
     job.status = "waiting_for_review"
     store.jobs[job.job_id] = job
     return job
 
 
 def apply_review(job: Job, review: ReviewRequest) -> Job:
+    # Every review sends all decisions, so start from the draft: undone ones must not linger.
+    job.spec = job.draft.model_copy(deep=True)
     by_col = {m.target_column: m for m in job.spec.mappings}
     for column, d in review.decisions.items():
         m = by_col.get(column)

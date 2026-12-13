@@ -22,10 +22,13 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
         <div class="row"><span class="spin"></span><h2>Profiling and matching…</h2></div>
         @for (w of [90, 70, 80, 55, 75]; track w) { <div class="skel" [style.width.%]="w"></div> }
       </div>
-    } @else if (!s.api.live && !s.spec()) {
+    }
+    @if (!s.api.live && !s.spec()) {
       <div class="pagehead"><h1>Discover</h1></div>
       <div class="card"><app-empty icon="api" heading="Server offline" text="Start the server, then reload this page." /></div>
     } @else if (!s.spec() || s.newJob()) {
+      <!-- Hidden, not removed, while the agent runs: if a file is refused, the others are still there. -->
+      <div [style.display]="s.busy() === 'job' ? 'none' : 'contents'">
       <div class="pagehead"><h1>New job</h1>
         @if (s.spec()) { <button type="button" class="btn quiet" (click)="s.newJob.set(false)">Cancel</button> }
       </div>
@@ -40,6 +43,8 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
             <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" required />
             <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="Recommended: lets the agent profile real values" />
           </div>
+        } @else if (!s.conns().length) {
+          <div class="banner c-acc"><app-icon name="info" /><span>No database connections are set up yet. Use files instead.</span></div>
         } @else {
           <div class="two">
             <label class="field">Connection <select class="input" name="source_connection" required>
@@ -58,8 +63,9 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
             <label class="field">Lookup table <input class="input" name="reference_name" placeholder="REF.REF_CUSTOMER_TYPE"></label>
           </div>
         </details>
-        <div><button class="btn primary"><app-icon name="play" />Run agent</button></div>
+        <div><button class="btn primary" [disabled]="mode() === 'db' && !s.conns().length"><app-icon name="play" />Run agent</button></div>
       </form>
+      </div>
     } @else {
       @let spec = s.spec()!;
       <div class="pagehead"><h1>Discover</h1>
@@ -91,8 +97,8 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
               <tbody>@for (c of visible(); track c.name) {
                 <tr class="pick" [class.on]="opened() === c.name" (click)="toggle(c.name)">
                   <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === c.name"><app-icon class="chev" name="chevron" />{{ c.name }}</button></td><td class="mono muted">{{ c.p.data_type }}</td>
-                  <td class="num">{{ c.p.null_pct }}%</td>
-                  <td><span class="conf c-acc"><span class="bar"><i [style.width.%]="c.p.distinct_pct"></i></span><b style="width: 36px">{{ c.p.distinct_pct }}</b></span></td>
+                  <td class="num">@if (c.p.rows_profiled) { {{ c.p.null_pct }}% } @else { <span class="muted" title="No sample rows">—</span> }</td>
+                  <td>@if (c.p.rows_profiled) { <span class="conf c-acc"><span class="bar"><i [style.width.%]="c.p.distinct_pct"></i></span><b style="width: 36px">{{ c.p.distinct_pct }}</b></span> } @else { <span class="muted" title="No sample rows">—</span> }</td>
                   <td>@if (c.p.patterns.length) { <span class="chip sq" [title]="patterns(c.p)">{{ c.p.patterns[0].pattern }}</span> }</td>
                   <td>@if (c.p.pii_class; as k) { <span class="chip c-pii"><app-icon name="shield" />{{ k }}</span> }</td>
                   <td>@if (c.used) { <span class="flag c-ok" title="Used"><app-icon name="check" /><span class="sr">Used</span></span> }
