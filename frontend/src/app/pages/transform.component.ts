@@ -37,7 +37,13 @@ import { IconComponent } from '../shared/icon.component';
           <button type="button" class="btn quiet sm" (click)="s.copy(code())"><app-icon name="copy" />Copy</button>
           <button type="button" class="btn quiet sm" (click)="save()"><app-icon name="download" />Download</button>
         </div>
-        <div class="cardbody"><app-code [code]="code()" /></div>
+        <div class="cardbody codeview">
+          <ul class="picklist" aria-label="Find a column in the code">@for (m of cols(); track m.target_column) {
+            <li><button type="button" class="mono" [class.lit]="col() === m.target_column" [attr.aria-pressed]="pinned() === m.target_column" (mouseenter)="peek.set(m.target_column)" (mouseleave)="peek.set(null)"
+              (click)="pinned.set(pinned() === m.target_column ? null : m.target_column)">{{ m.target_column }}</button>
+              @if (pinned() === m.target_column) { <button type="button" class="btn quiet icon sm" [attr.aria-label]="'Open mapping ' + m.target_column" title="Open mapping" (click)="s.openMapping(m.target_column)"><app-icon name="edit" /></button> }</li>
+          }</ul>
+          <app-code [code]="code()" [mark]="mark()" /></div>
       </section>
     } @else if (s.counts().open) {
       <div class="card"><app-empty icon="warn" [heading]="s.counts().open + ' to review'" text="Decide these mappings first.">
@@ -52,5 +58,19 @@ export class TransformComponent {
   readonly s = inject(StudioStore);
   readonly lang = signal<'sql' | 'py'>('sql');
   readonly code = computed(() => this.lang() === 'sql' ? this.s.sql() ?? '' : toPySpark(this.s.spec()!));
+  /** Columns in the load; hover to find one in the code, click to keep it lit. */
+  readonly cols = computed(() => this.s.mappings().filter(m => m.expression && m.rule_type !== 'generated' && (m.status === 'approved' || m.status === 'recommended')));
+  readonly peek = signal<string | null>(null);
+  readonly pinned = signal<string | null>(null);
+  readonly col = computed(() => this.peek() ?? this.pinned());
+  readonly mark = computed<[number, number] | null>(() => {
+    const m = this.cols().find(x => x.target_column === this.col());
+    if (!m) return null;
+    const code = this.code(), find = this.lang() === 'sql' ? `${m.expression} AS ${m.target_column}` : `.alias("${m.target_column}")`;
+    const at = code.indexOf(find);
+    if (at < 0) return null;
+    const line = code.slice(0, at).split('\n').length - 1;
+    return [line, line + find.split('\n').length - 1];
+  });
   save(): void { this.s.download(`load_${this.s.fileStem()}.${this.lang()}`, this.code()); }
 }

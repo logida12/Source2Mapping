@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { sqlError } from '../core/sql';
+import { columnsIn, masks, sqlError } from '../core/sql';
 import { StudioStore, isDecided } from '../core/studio.store';
 import { CodeComponent } from './code.component';
 import { ConfidenceComponent, scoreTone } from './confidence.component';
 import { IconComponent } from './icon.component';
+import { ProfileComponent } from './profile.component';
 import { RuleComponent } from './rule.component';
 import { StatusComponent } from './status.component';
 
 /** Drawer for one mapping: rule, signals, and the agent's reasons on demand. */
 @Component({
   selector: 'app-mapping-detail',
-  imports: [CodeComponent, ConfidenceComponent, IconComponent, RuleComponent, StatusComponent],
+  imports: [CodeComponent, ConfidenceComponent, IconComponent, ProfileComponent, RuleComponent, StatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.escape)': 'close()' },
   template: `
@@ -20,6 +21,11 @@ import { StatusComponent } from './status.component';
       <header>
         <div class="row">
           <h2 #title tabindex="-1" class="mono grow" style="font-size: 15px">{{ m.target_column }}</h2>
+          @if (at() >= 0) {
+            <span class="small muted num">{{ at() + 1 }} / {{ s.rows().length }}</span>
+            <button type="button" class="btn quiet icon sm" aria-label="Previous mapping" title="Previous" [disabled]="at() === 0" (click)="step(-1)"><app-icon name="back" /></button>
+            <button type="button" class="btn quiet icon sm" aria-label="Next mapping" title="Next" [disabled]="at() === s.rows().length - 1" (click)="step(1)"><app-icon name="next" /></button>
+          }
           <button type="button" class="btn quiet icon sm" aria-label="Close" title="Close" (click)="close()"><app-icon name="close" /></button>
         </div>
         <div class="row wrap">
@@ -30,7 +36,7 @@ import { StatusComponent } from './status.component';
       <div class="actions" role="group" aria-label="Decision">
         @if (editing()) {
           <button type="button" class="btn tonal grow" [disabled]="!draft().trim() || !!error()" (click)="s.saveEdit(m, draft().trim())">Save</button>
-          @if (m.status !== 'gap') { <button type="button" class="btn quiet" (click)="mode.set(null)">Cancel</button> }
+          @if (m.status !== 'gap' || s.proposal()) { <button type="button" class="btn quiet" (click)="cancelEdit()">Cancel</button> }
         } @else if (rejecting()) {
           <button type="button" class="btn danger grow" (click)="s.reject(m, reason().trim())">Reject</button>
           <button type="button" class="btn quiet" (click)="mode.set(null)">Cancel</button>
@@ -46,6 +52,14 @@ import { StatusComponent } from './status.component';
       <div class="inner">
         @for (w of m.warnings; track w) { <div class="banner c-warn"><app-icon name="warn" />{{ w }}</div> }
 
+        @if (s.proposal(); as p) {
+          <div class="banner c-acc"><app-icon name="info" /><span>New source: <b class="mono">{{ p.source }}</b>. Check the SQL, then save.</span></div>
+        }
+        @if (exposed(); as c) {
+          <div class="banner c-pii"><app-icon name="shield" /><span class="grow"><b class="mono">{{ c }}</b> is sensitive. Validate fails unless it is masked.</span>
+            <button type="button" class="btn sm" (click)="draft.set('SHA2(src.' + c + ', 256)')">Mask</button></div>
+        }
+
         <section>
           <div class="row wrap mono">
             @if (m.source_columns.length) { {{ m.source_columns.join(', ') }} <app-icon class="muted" name="arrow" /> }
@@ -57,7 +71,7 @@ import { StatusComponent } from './status.component';
         @if (editing()) {
           <section>
             <label class="field">SQL
-              <textarea class="input" spellcheck="false" placeholder="CASE WHEN … END" [value]="draft()" (input)="draft.set($any($event.target).value)"></textarea>
+              <textarea #sql class="input" spellcheck="false" placeholder="CASE WHEN … END" [value]="draft()" (input)="draft.set($any($event.target).value)"></textarea>
             </label>
             @if (error(); as e) { <span class="small flag c-bad" role="alert">{{ e }}</span> }
             <div class="row wrap">
@@ -65,6 +79,11 @@ import { StatusComponent } from './status.component';
                 <button type="button" class="chip" [title]="t.sql" (click)="draft.set(t.sql)">{{ t.label }}</button>
               }
             </div>
+            @if (columns().length) {
+              <h3>Insert a column</h3>
+              <div class="row wrap picks">@for (c of columns(); track c) {
+                <button type="button" class="chip sq" [class.c-acc]="reads().includes(c)" (click)="insert('src.' + c)">{{ c }}</button> }</div>
+            }
           </section>
         } @else if (rejecting()) {
           <label class="field">Reason
@@ -86,6 +105,12 @@ import { StatusComponent } from './status.component';
           </section>
         }
 
+        @for (p of profiles(); track p.name) {
+          <details>
+            <summary><span>Data in <code>{{ p.name }}</code></span><app-icon class="chev" name="chevron" /></summary>
+            <div class="more"><app-profile [p]="p.profile" /></div>
+          </details>
+        }
         <details>
           <summary>Why<app-icon class="chev" name="chevron" /></summary>
           <p class="more small">{{ m.rationale }}</p>
@@ -100,7 +125,8 @@ import { StatusComponent } from './status.component';
           <details>
             <summary>Alternatives <span class="chip">{{ m.alternatives.length }}</span><app-icon class="chev" name="chevron" /></summary>
             <ul class="more">@for (a of m.alternatives; track a.source) {
-              <li class="row"><span class="grow"><code>{{ a.source }}</code><br><span class="small muted">{{ a.why_not }}</span></span><app-confidence [value]="a.score" /></li>
+              <li class="row"><span class="grow"><code>{{ a.source }}</code><br><span class="small muted">{{ a.why_not }}</span></span><app-confidence [value]="a.score" />
+                <button type="button" class="btn sm" [attr.aria-label]="'Use ' + a.source" (click)="s.propose(m.target_column, a.source)">Use</button></li>
             }</ul>
           </details>
         }
@@ -118,6 +144,7 @@ import { StatusComponent } from './status.component';
 export class MappingDetailComponent {
   readonly s = inject(StudioStore);
   readonly title = viewChild<ElementRef<HTMLElement>>('title');
+  readonly sql = viewChild<ElementRef<HTMLTextAreaElement>>('sql');
   readonly mode = signal<'edit' | 'reject' | null>(null);
   readonly draft = signal('');
   readonly reason = signal('');
@@ -128,6 +155,18 @@ export class MappingDetailComponent {
   readonly editing = computed(() => this.mode() === 'edit' || this.s.current()?.status === 'gap');
   readonly rejecting = computed(() => this.mode() === 'reject');
   readonly error = computed(() => sqlError(this.draft()));
+  readonly at = computed(() => this.s.rows().findIndex(m => m.target_column === this.s.selected()));
+  readonly columns = computed(() => Object.keys(this.s.spec()?.source_profile ?? {}));
+  /** Source columns the draft reads. */
+  readonly reads = computed(() => columnsIn(this.draft(), this.columns()));
+  readonly exposed = computed(() => {
+    const profile = this.s.spec()?.source_profile ?? {};
+    return this.editing() && !masks(this.draft()) ? this.reads().find(c => profile[c].pii_class === 'PII') : undefined;
+  });
+  readonly profiles = computed(() => {
+    const profile = this.s.spec()?.source_profile ?? {};
+    return (this.s.current()?.source_columns ?? []).filter(c => profile[c]).map(name => ({ name, profile: profile[name] }));
+  });
   readonly signals = computed(() => {
     const g = this.s.current()?.signals ?? {};
     return ([['Name', g.name, 'How alike the names are'], ['Meaning', g.meaning, 'How alike the descriptions are'],
@@ -145,19 +184,34 @@ export class MappingDetailComponent {
 
   constructor() {
     effect(() => {
-      const column = this.s.selected();
+      const column = this.s.selected(), proposal = this.s.proposal();
       untracked(() => {
-        this.mode.set(null);
+        this.mode.set(proposal ? 'edit' : null);
         this.reason.set('');
-        this.draft.set(this.s.current()?.expression ?? '');
+        this.draft.set(proposal?.sql ?? this.s.current()?.expression ?? '');
         if (column) setTimeout(() => this.title()?.nativeElement.focus({ preventScroll: true }));
       });
     });
   }
 
+  step(by: number): void { this.s.select(this.s.rows()[this.at() + by]?.target_column ?? null); }
+  cancelEdit(): void {
+    this.s.proposal.set(null);
+    this.mode.set(null);
+    this.draft.set(this.s.current()?.expression ?? '');
+  }
+  /** Put text at the cursor, replacing any selection. */
+  insert(text: string): void {
+    const box = this.sql()?.nativeElement;
+    if (!box) return;
+    box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
+    this.draft.set(box.value);
+    box.focus();
+  }
+
   close(): void {
     const id = `row-${this.s.selected()}`;
-    this.s.selected.set(null);
+    this.s.select(null);
     setTimeout(() => document.getElementById(id)?.focus());
   }
 }

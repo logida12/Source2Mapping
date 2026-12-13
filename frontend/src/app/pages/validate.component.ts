@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { Res, StudioStore } from '../core/studio.store';
 import { EmptyComponent } from '../shared/empty.component';
 import { IconComponent, IconName } from '../shared/icon.component';
@@ -24,12 +24,15 @@ import { ResultComponent } from '../shared/result.component';
         @for (w of [80, 65, 75]; track w) { <div class="skel" [style.width.%]="w"></div> }</div>
     } @else if (s.checks()) {
       <div class="tiles">@for (t of tiles(); track t.label) {
-        <div class="tile {{ t.tone }}"><span class="ti"><app-icon [name]="t.icon" /></span><b>{{ t.n }}</b><span>{{ t.label }}</span></div>
+        <button type="button" class="tile {{ t.tone }}" [disabled]="!t.n" [attr.aria-pressed]="only() === t.res" (click)="only.set(only() === t.res ? null : t.res)">
+          <span class="ti"><app-icon [name]="t.icon" /></span><b>{{ t.n }}</b><span>{{ t.label }}</span></button>
       }</div>
       <section class="card clip"><div class="scroll"><table>
         <thead><tr><th scope="col">Check</th><th scope="col">Area</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
-        <tbody>@for (c of s.checks(); track c.name) {
-          <tr><td style="font-weight: 500">{{ c.name }}</td><td class="muted">{{ c.scope }}</td><td><app-result [res]="c.res" /></td><td class="small wide">{{ c.detail }}</td></tr>
+        <tbody>@for (c of rows(); track c.name) {
+          <tr><td style="font-weight: 500">{{ c.name }}</td><td class="muted">{{ c.scope }}</td><td><app-result [res]="c.res" /></td><td class="small wide">{{ c.detail }}
+            @if (c.links.length) { <div class="row wrap links-to">@for (t of c.links; track t) {
+              <button type="button" class="chip" title="Open mapping" (click)="s.openMapping(t)">{{ t }}<app-icon name="arrow" /></button> }</div> }</td></tr>
         }</tbody></table></div></section>
     } @else if (s.sql()) {
       <div class="card"><app-empty icon="validate" heading="Ready to check" text="Test the mapping and the SQL.">
@@ -42,13 +45,18 @@ import { ResultComponent } from '../shared/result.component';
 })
 export class ValidateComponent {
   readonly s = inject(StudioStore);
-  readonly tiles = computed<{ n: number; label: string; tone: string; icon: IconName }[]>(() => {
+  /** Result to show; resets when the checks run again. */
+  readonly only = linkedSignal<unknown, Res | null>({ source: () => this.s.checks(), computation: () => null });
+  /** Checks, with the mappings each warning or failure is about. */
+  readonly rows = computed(() => (this.s.checks() ?? []).filter(c => !this.only() || c.res === this.only()).map(c => ({ ...c,
+    links: c.res === 'Warning' || c.res === 'Fail' ? this.s.mappings().map(m => m.target_column).filter(t => new RegExp(`\\b${t}\\b`).test(c.detail)) : [] })));
+  readonly tiles = computed<{ n: number; res: Res; label: string; tone: string; icon: IconName }[]>(() => {
     const n = (r: Res) => (this.s.checks() ?? []).filter(c => c.res === r).length;
     return [
-      { n: n('Pass'), label: 'Passed', tone: 'c-ok', icon: 'check' },
-      { n: n('Warning'), label: 'Warnings', tone: 'c-warn', icon: 'warn' },
-      { n: n('Fail'), label: 'Failed', tone: 'c-bad', icon: 'gap' },
-      { n: n('Skipped'), label: 'Skipped', tone: 'c-mute', icon: 'skip' },
+      { n: n('Pass'), res: 'Pass', label: 'Passed', tone: 'c-ok', icon: 'check' },
+      { n: n('Warning'), res: 'Warning', label: 'Warnings', tone: 'c-warn', icon: 'warn' },
+      { n: n('Fail'), res: 'Fail', label: 'Failed', tone: 'c-bad', icon: 'gap' },
+      { n: n('Skipped'), res: 'Skipped', label: 'Skipped', tone: 'c-mute', icon: 'skip' },
     ];
   });
 }

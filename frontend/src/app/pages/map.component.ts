@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { MapFilter, StudioStore } from '../core/studio.store';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
+import { MapFilter, SortKey, StudioStore, canApprove, isOpen } from '../core/studio.store';
 import { ConfidenceComponent } from '../shared/confidence.component';
 import { EmptyComponent } from '../shared/empty.component';
 import { IconComponent, IconName } from '../shared/icon.component';
@@ -56,6 +56,12 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
                 [value]="s.query()" (input)="s.query.set($any($event.target).value)"></div>
             }
           </div>
+          @if (checked().size && s.view() === 'table' && s.filter() !== 'unused') {
+            <div class="bulk" role="group" aria-label="Selected rows"><b class="grow">{{ checked().size }} selected</b>
+              <button type="button" class="btn tonal sm" (click)="bulk(true)"><app-icon name="check" />Approve</button>
+              <button type="button" class="btn danger sm" (click)="bulk(false)">Reject</button>
+              <button type="button" class="btn quiet sm" (click)="checked.set(none)">Clear</button></div>
+          }
           @if (s.view() === 'lineage') { <app-lineage /> }
           @else if (s.view() === 'document') { <app-stm-document /> }
           @else if (s.filter() === 'unused') {
@@ -72,19 +78,34 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
               <button type="button" class="btn" (click)="showAll()">Show all</button></app-empty>
           } @else {
             <div class="scroll"><table>
-              <thead><tr><th scope="col">Target</th><th scope="col">Source</th><th scope="col">Rule</th>
-                <th scope="col">Confidence</th><th scope="col">Status</th><th scope="col"><span class="sr">Flags</span></th></tr></thead>
+              <thead><tr>
+                <th scope="col" class="tickcell"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" [indeterminate]="!!checked().size && !allChecked()" (change)="checkAll()"></th>
+                @for (h of heads; track h.label) {
+                  @if (h.key; as k) {
+                    <th scope="col" [attr.aria-sort]="s.sort()?.key === k ? (s.sort()!.desc ? 'descending' : 'ascending') : null">
+                      <button type="button" class="sort" [class.desc]="s.sort()?.desc" (click)="s.toggleSort(k)">{{ h.label }}<app-icon name="chevron" /></button></th>
+                  } @else { <th scope="col">{{ h.label }}</th> }
+                }
+                <th scope="col"><span class="sr">Flags and actions</span></th></tr></thead>
               <tbody>@for (m of s.rows(); track m.target_column) {
-                <tr class="pick" [class.on]="s.selected() === m.target_column" (click)="s.selected.set(m.target_column)">
+                <tr class="pick" [class.on]="s.selected() === m.target_column" (click)="s.select(m.target_column)">
+                  <td class="tickcell" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + m.target_column" [checked]="checked().has(m.target_column)" (change)="check(m.target_column)"></td>
                   <td><button type="button" class="rowbtn" [id]="'row-' + m.target_column" [attr.aria-expanded]="s.selected() === m.target_column">{{ m.target_column }}</button></td>
                   <td class="mono">@if (m.source_columns.length) { {{ m.source_columns.join(', ') }} } @else { <span class="muted" title="No source column">—</span> }</td>
                   <td><app-rule [type]="m.rule_type" /></td>
                   <td><app-confidence [value]="m.confidence" /></td>
-                  <td><app-status [status]="m.status" /></td>
+                  <td><span class="row"><app-status [status]="m.status" />@if (m.reviewer_decision === 'edit') { <app-icon class="muted" name="edit" title="Edited by a reviewer" /> }</span></td>
                   <td><span class="row">
                     @if (m.pii) { <span class="flag c-pii" title="Personal data"><app-icon name="shield" /><span class="sr">Personal data</span></span> }
                     @if (m.warnings.length) { <span class="flag c-warn" [title]="m.warnings.join(' ')"><app-icon name="warn" /><span class="sr">Warning</span></span> }
                     @if (m.joins.length) { <span class="muted" [title]="m.joins.join(' ')"><app-icon name="join" /><span class="sr">Join</span></span> }
+                    @if (open(m) || m.status === 'recommended') {
+                      <span class="quick" (click)="$event.stopPropagation()">
+                        @if (can(m)) { <button type="button" class="btn quiet icon sm c-ok" [attr.aria-label]="'Approve ' + m.target_column" title="Approve" (click)="one(m.target_column, true)"><app-icon name="check" /></button> }
+                        @else { <button type="button" class="btn quiet icon sm" [attr.aria-label]="'Write a rule for ' + m.target_column" title="Write a rule" (click)="s.select(m.target_column)"><app-icon name="edit" /></button> }
+                        <button type="button" class="btn quiet icon sm c-bad" [attr.aria-label]="'Reject ' + m.target_column" title="Reject" (click)="one(m.target_column, false)"><app-icon name="close" /></button>
+                      </span>
+                    }
                   </span></td>
                 </tr>
               }</tbody>
@@ -109,15 +130,35 @@ export class MapComponent {
     ];
   });
   readonly unused = computed(() => {
-    const spec = this.s.spec();
-    const profiles = new Map(Object.entries(spec?.source_profile ?? {}));
-    return (spec?.unused_source_columns ?? []).map(name => ({ name, type: profiles.get(name)?.data_type, pii: profiles.get(name)?.pii_class }));
+    const profiles = new Map(Object.entries(this.s.spec()?.source_profile ?? {}));
+    return this.s.unused().map(name => ({ name, type: profiles.get(name)?.data_type, pii: profiles.get(name)?.pii_class }));
   });
+  readonly open = isOpen;
+  readonly can = canApprove;
+  readonly heads: { label: string; key?: SortKey }[] = [{ label: 'Target', key: 'target' }, { label: 'Source', key: 'source' },
+    { label: 'Rule' }, { label: 'Confidence', key: 'confidence' }, { label: 'Status', key: 'status' }];
+
+  /** Ticked rows; cleared when the filter or search changes, so a hidden row is never approved. */
+  readonly none: ReadonlySet<string> = new Set();
+  readonly checked = linkedSignal<unknown, ReadonlySet<string>>({
+    source: () => [this.s.filter(), this.s.query(), this.s.job()], computation: () => this.none });
+  readonly allChecked = computed(() => this.s.rows().length > 0 && this.s.rows().every(m => this.checked().has(m.target_column)));
+  check(column: string): void {
+    const next = new Set(this.checked());
+    if (!next.delete(column)) next.add(column);
+    this.checked.set(next);
+  }
+  checkAll(): void { this.checked.set(this.allChecked() ? this.none : new Set(this.s.rows().map(m => m.target_column))); }
+  bulk(approve: boolean): void { this.s.decideMany(new Set(this.checked()), approve); this.checked.set(this.none); }
+  one(column: string, approve: boolean): void {
+    this.s.decideMany(new Set([column]), approve);
+    if (this.checked().has(column)) this.check(column);
+  }
   pick(id: MapFilter): void {
     const next = this.s.filter() === id ? 'all' : id;
     this.showAll();
     this.s.filter.set(next);
   }
   showAll(): void { this.s.view.set('table'); this.s.filter.set('all'); this.s.query.set(''); }
-  next(): void { this.showAll(); this.s.selected.set(this.s.rows()[0].target_column); }
+  next(): void { this.showAll(); this.s.select(this.s.mappings().find(isOpen)?.target_column ?? null); }
 }

@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { toCsv } from './sql';
+import { columnsIn, isBareColumn, masks, suggestSql, toCsv } from './sql';
 import { Mapping, Spec, Status } from '../models/spec';
 
 export type Stage = 'discover' | 'map' | 'transform' | 'validate' | 'deploy' | 'library' | 'api';
@@ -18,12 +18,21 @@ export interface Run {
 }
 export interface EnvInfo { name: Env; configured: boolean; needs_approver: boolean; }
 export interface LibraryEntry { source_column: string; target_column: string; rule: string | null; project: string; }
+export type SortKey = 'target' | 'source' | 'confidence' | 'status';
+/** A source column picked for a target, waiting for the reviewer to check the SQL and save. */
+export interface Proposal { column: string; source: string; sql: string; }
 interface Toast { text: string; undo?: () => void; }
 
 export const ENVS: Env[] = ['DEV', 'TEST', 'PROD'];
 export const isOpen = (m: Mapping) => m.status === 'review' || m.status === 'gap';
+/** A gap has no SQL to approve; identity columns have none either but need none. */
+export const canApprove = (m: Mapping) => m.status !== 'gap' && (!!m.expression || m.rule_type === 'generated');
 export const isDecided = (m: Mapping) => m.status === 'approved' || m.status === 'rejected';
 const ORDER: Record<Status, number> = { gap: 0, review: 0, recommended: 1, approved: 2, rejected: 2 };
+const SORTS: Record<SortKey, (m: Mapping) => string | number> = {
+  target: m => m.target_column, source: m => m.source_columns.join(', ') || '~', confidence: m => m.confidence,
+  status: m => ['gap', 'review', 'recommended', 'approved', 'rejected'].indexOf(m.status),
+};
 const RANK: Record<Res, number> = { Fail: 0, Warning: 1, Pass: 2, Info: 3, Skipped: 4 };
 
 /** App state shared by all pages: current job, spec, decisions and results. */
@@ -38,7 +47,9 @@ export class StudioStore {
   readonly view = signal<MapView>('table');
   readonly filter = signal<MapFilter>('all');
   readonly query = signal('');
+  readonly sort = signal<{ key: SortKey; desc: boolean } | null>(null);
   readonly selected = signal<string | null>(null);
+  readonly proposal = signal<Proposal | null>(null);
 
   readonly sql = signal<string | null>(null);
   readonly problems = signal<string[]>([]);
@@ -60,18 +71,32 @@ export class StudioStore {
 
   readonly mappings = computed(() => this.spec()?.mappings ?? []);
   readonly current = computed(() => this.mappings().find(m => m.target_column === this.selected()) ?? null);
+  /** Source columns no loaded mapping reads. Follows the reviewer's changes. */
+  readonly unused = computed(() => {
+    const spec = this.spec();
+    if (!spec) return [];
+    const names = Object.keys(spec.source_profile ?? {});
+    if (!names.length) return spec.unused_source_columns;
+    const used = new Set(spec.mappings.filter(m => m.status !== 'rejected').flatMap(m => m.source_columns));
+    return names.filter(n => !used.has(n));
+  });
   readonly counts = computed(() => {
     const n = (s: Status) => this.mappings().filter(m => m.status === s).length;
     const review = n('review'), gap = n('gap');
     return { total: this.mappings().length, recommended: n('recommended'), review, gap, open: review + gap,
-      decided: n('approved') + n('rejected'), unused: this.spec()?.unused_source_columns.length ?? 0 };
+      decided: n('approved') + n('rejected'), unused: this.unused().length };
   });
   readonly rows = computed(() => {
     const f = this.filter(), q = this.query().trim().toLowerCase();
+    const sort = this.sort(), by = sort && SORTS[sort.key];
     return this.mappings()
       .filter(m => (f === 'all' || m.status === f)
         && (!q || `${m.target_column} ${m.source_columns.join(' ')} ${m.rule_type} ${m.expression ?? ''}`.toLowerCase().includes(q)))
-      .sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+      .sort((a, b) => {
+        if (!by) return ORDER[a.status] - ORDER[b.status];
+        const x = by(a), y = by(b);
+        return (x < y ? -1 : x > y ? 1 : 0) * (sort.desc ? -1 : 1);
+      });
   });
   readonly failed = computed(() => (this.checks() ?? []).filter(c => c.res === 'Fail').length);
   readonly deployed = computed(() => new Set(this.runs().filter(r => r.passed).map(r => r.env)));
@@ -137,12 +162,31 @@ export class StudioStore {
   private load(spec: Spec, job: string | null): void {
     this.original = new Map(spec.mappings.map(m => [m.target_column, m]));
     this.spec.set(spec); this.job.set(job); this.newJob.set(false);
-    this.selected.set(null); this.filter.set('all'); this.query.set(''); this.view.set('table');
+    this.select(null); this.sort.set(null); this.filter.set('all'); this.query.set(''); this.view.set('table');
     this.runs.set([]); this.env.set('DEV');
     this.clearResults();
   }
 
   // ----- Review decisions -----
+  /** Open a mapping in the drawer, or close it with null. */
+  select(column: string | null): void { this.proposal.set(null); this.selected.set(column); }
+  /** Show a mapping from another page. */
+  openMapping(column: string): void {
+    this.view.set('table'); this.filter.set('all'); this.query.set('');
+    this.go('map'); this.select(column);
+  }
+  openNext(): void { const m = this.mappings().find(isOpen); if (m) this.openMapping(m.target_column); }
+
+  /** Suggest another source column. Nothing changes until the reviewer saves the SQL. */
+  propose(column: string, source: string): void {
+    const m = this.mappings().find(x => x.target_column === column), spec = this.spec();
+    if (!m || !spec) return;
+    if (m.rule_type === 'generated') { this.notify(`${column} is generated by the target`); return; }
+    if (m.source_columns.length === 1 && m.source_columns[0] === source) { this.select(column); return; }
+    this.proposal.set({ column, source, sql: suggestSql(m, source, spec.source_profile[source]?.data_type ?? '') });
+    this.selected.set(column);
+  }
+
   /** Generated SQL and checks no longer match once a decision changes. */
   private clearResults(): void { this.sql.set(null); this.problems.set([]); this.checks.set(null); }
 
@@ -158,7 +202,7 @@ export class StudioStore {
     this.setMappings(before.map(m => m.target_column === column ? { ...m, ...patch } : m));
     this.notify(`${column} ${text}`, () => this.restore(before));
     const all = this.mappings();
-    this.selected.set([...all.slice(at + 1), ...all.slice(0, at)].find(isOpen)?.target_column ?? null);
+    this.select([...all.slice(at + 1), ...all.slice(0, at)].find(isOpen)?.target_column ?? null);
   }
   private restore(mappings: Mapping[]): void { this.setMappings(mappings); this.toast.set(null); }
 
@@ -169,19 +213,46 @@ export class StudioStore {
     this.decide(m.target_column, { status: 'rejected', reviewer_decision: 'reject', reviewer_comment: reason || null }, 'rejected');
   }
   saveEdit(m: Mapping, expression: string): void {
+    const profile = this.spec()?.source_profile ?? {}, names = Object.keys(profile);
+    const changed = expression !== m.expression;
+    const source_columns = names.length && changed ? columnsIn(expression, names) : m.source_columns;
+    const moved = source_columns.join() !== m.source_columns.join();
+    const pii = moved ? source_columns.some(c => profile[c]?.pii_class === 'PII') : m.pii;
     this.decide(m.target_column, {
-      expression, status: 'approved', reviewer_decision: 'edit',
-      rule_type: m.rule_type === 'business_rule_required' ? 'derived' : m.rule_type,
+      expression, source_columns, pii, status: 'approved', reviewer_decision: 'edit',
+      rule_type: !changed ? m.rule_type : isBareColumn(expression) ? 'direct' : pii && masks(expression) ? 'masking'
+        : !moved && m.rule_type !== 'masking' && m.rule_type !== 'direct' && m.rule_type !== 'business_rule_required' ? m.rule_type : 'derived',
+      // The agent's reasons were about the old source.
+      ...(moved ? { warnings: [], evidence: [], signals: {}, business_rule: 'Written by a reviewer', rationale: 'A reviewer chose the source for this column.' } : {}),
     }, 'saved');
   }
   undo(m: Mapping): void {
     const original = this.original.get(m.target_column);
+    this.proposal.set(null);
     if (original) this.setMappings(this.mappings().map(x => x.target_column === m.target_column ? original : x));
   }
   approveAll(): void {
     const before = this.mappings(), n = this.counts().recommended;
     this.setMappings(before.map(m => m.status === 'recommended' ? { ...m, status: 'approved', reviewer_decision: 'approve' } : m));
     this.notify(`${n} approved`, () => this.restore(before));
+  }
+
+  /** Approve or reject several rows at once. Rows without SQL cannot be approved. */
+  decideMany(columns: Set<string>, approve: boolean): void {
+    const before = this.mappings();
+    const hit = (m: Mapping) => columns.has(m.target_column) && (!approve || canApprove(m));
+    const n = before.filter(hit).length, skipped = columns.size - n;
+    if (n) {
+      this.setMappings(before.map(m => !hit(m) ? m : approve
+        ? { ...m, status: 'approved', reviewer_decision: m.reviewer_decision === 'edit' ? 'edit' : 'approve', reviewer_comment: null }
+        : { ...m, status: 'rejected', reviewer_decision: 'reject' }));
+    }
+    const text = `${n} ${approve ? 'approved' : 'rejected'}` + (skipped ? `, ${skipped} still need${skipped === 1 ? 's' : ''} a rule` : '');
+    this.notify(text, n ? () => this.restore(before) : undefined);
+  }
+  toggleSort(key: SortKey): void {
+    const s = this.sort();
+    this.sort.set(s?.key !== key ? { key, desc: key === 'confidence' } : s.desc === (key === 'confidence') ? { key, desc: !s.desc } : null);
   }
 
   // ----- Pipeline -----
@@ -217,7 +288,7 @@ export class StudioStore {
       { name: 'PII masked', scope: 'Privacy', res: exposed.length ? 'Fail' : 'Pass', detail: exposed.length ? `Not masked: ${names(exposed)}` : 'No unmasked PII' },
       { name: 'Lookup codes', scope: 'Data', res: lookups.length ? 'Warning' : 'Pass', detail: lookups.flatMap(m => m.warnings).join(' ') || 'All codes found' },
       { name: 'Type fit', scope: 'Target', res: misfit.length ? 'Warning' : 'Pass', detail: misfit.length ? `Check: ${names(misfit)}` : 'Types and lengths fit' },
-      { name: 'Unused columns', scope: 'Source', res: 'Info', detail: this.spec()?.unused_source_columns.join(', ') || 'None' },
+      { name: 'Unused columns', scope: 'Source', res: 'Info', detail: this.unused().join(', ') || 'None' },
     ];
   }
 

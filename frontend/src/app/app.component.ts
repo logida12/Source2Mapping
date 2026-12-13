@@ -22,8 +22,9 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
     <header class="topbar">
       <div class="brand"><span class="mark"><app-icon name="logo" /></span><span>RAINAI <small class="muted">Data Mapping Studio</small></span></div>
       <span class="grow"></span>
-      <span class="jobpill" role="status" [title]="s.job() ?? ''"><i class="dot {{ status().tone }}"></i>{{ status().label }}
-        @if (s.job()) { <span class="id mono muted">{{ s.job() }}</span> }</span>
+      <span class="sr" role="status">{{ status().label }}</span>
+      <button type="button" class="jobpill" [title]="s.spec() ? 'Go to the next step' : 'Start a job'" (click)="resume()"><i class="dot {{ status().tone }}"></i>{{ status().label }}
+        @if (s.job()) { <span class="id mono muted">{{ s.job() }}</span> }</button>
       <app-theme-switcher />
     </header>
 
@@ -36,7 +37,7 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
                 [attr.aria-label]="(n + 1) + '. ' + i.label + (s.done()[i.id] ? ', done' : '')" [title]="i.label" (click)="s.go(i.id)">
                 <span class="ico"><app-icon [name]="i.icon" />
                   @if (s.done()[i.id]) { <span class="tick"><app-icon name="check" /></span> }</span>
-                <span class="lbl grow">{{ i.label }}</span><span class="n">{{ n + 1 }}</span>
+                <span class="lbl grow">{{ i.label }}</span>@if (i.id === 'map' && s.counts().open) { <span class="badge" title="Mappings to review">{{ s.counts().open }}</span> } @else { <span class="n">{{ n + 1 }}</span> }
               </button>
             </li>
           }
@@ -83,6 +84,11 @@ export class AppComponent {
     { id: 'library', label: 'Library', icon: 'library' },
     { id: 'api', label: 'API', icon: 'api' },
   ];
+  /** Jump to whatever needs doing next. */
+  resume(): void {
+    if (this.s.spec() && this.s.counts().open) { this.s.openNext(); return; }
+    this.s.go(this.steps.find(i => !this.s.done()[i.id])?.id ?? 'deploy');
+  }
   readonly status = computed(() => {
     const s = this.s;
     if (!s.api.live) return { label: 'Offline', tone: 'c-bad' };

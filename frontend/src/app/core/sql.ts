@@ -31,6 +31,25 @@ export function sqlError(sql: string): string | null {
   return null;
 }
 
+/** Source columns an expression reads: src.NAME, or a bare NAME outside quotes. */
+export function columnsIn(sql: string, names: string[]): string[] {
+  const words = new Set([...sql.replace(/'[^']*'/g, "''").matchAll(/(?:\b(\w+)\s*\.\s*)?\b([A-Za-z_]\w*)\b/g)]
+    .filter(m => !m[1] || m[1].toLowerCase() === 'src').map(m => m[2].toUpperCase()));
+  return names.filter(n => words.has(n.toUpperCase()));
+}
+export const isBareColumn = (sql: string) => /^\s*(src\s*\.\s*)?[A-Za-z_]\w*\s*$/i.test(sql) && !/^\s*null\s*$/i.test(sql);
+export const masks = (sql: string) => /\b(sha\d?|sha2_\w+|md5|hash|mask|right|substr|substring|regexp_replace)\s*\(/i.test(sql);
+
+/** First draft of the SQL when a reviewer picks another source column. */
+export function suggestSql(m: Mapping, source: string, sourceType: string): string {
+  const old = m.source_columns[0];
+  if (old && m.expression && (m.rule_type === 'trim' || m.rule_type === 'masking')) {
+    return m.expression.replace(new RegExp(`\\bsrc\\.${old}\\b`, 'gi'), `src.${source}`);
+  }
+  const base = (t: string) => t.replace(/\(.*/, '').trim().toUpperCase().replace(/^(VARCHAR2?|NVARCHAR|STRING|TEXT|CHAR)$/, 'CHAR');
+  return !sourceType || base(sourceType) === base(m.target_type) ? `src.${source}` : `CAST(src.${source} AS ${m.target_type})`;
+}
+
 /** Rows the load includes: approved and recommended ones with an expression. */
 const loaded = (m: Mapping) =>
   !!m.expression && m.rule_type !== 'generated' && (m.status === 'approved' || m.status === 'recommended');

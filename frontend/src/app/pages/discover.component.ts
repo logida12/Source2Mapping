@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { StudioStore } from '../core/studio.store';
 import { ColumnProfile } from '../models/spec';
 import { EmptyComponent } from '../shared/empty.component';
+import { FileDropComponent } from '../shared/file-drop.component';
 import { IconComponent } from '../shared/icon.component';
+import { ProfileComponent } from '../shared/profile.component';
 
 const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_table', 'target_schema', 'history',
   'reference', 'reference_name', 'source_system'];
@@ -10,7 +12,7 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
 /** Discover: start a job, then see the source profile. */
 @Component({
   selector: 'app-discover',
-  imports: [EmptyComponent, IconComponent],
+  imports: [EmptyComponent, FileDropComponent, IconComponent, ProfileComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
   <div class="page">
@@ -35,8 +37,8 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
           </div></div>
         @if (mode() === 'files') {
           <div class="two">
-            <label class="field">Schema <input class="input" type="file" name="source_schema" accept=".sql,.csv" required></label>
-            <label class="field" title="Recommended: lets the agent profile real values">Sample rows <input class="input" type="file" name="source_sample" accept=".csv"></label>
+            <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" required />
+            <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="Recommended: lets the agent profile real values" />
           </div>
         } @else {
           <div class="two">
@@ -46,13 +48,13 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
           </div>
         }
         <h2 class="row"><app-icon name="columns" />Target</h2>
-        <div class="two"><label class="field">Schema <input class="input" type="file" name="target_schema" accept=".sql,.csv" required></label></div>
+        <div class="two"><app-file-drop name="target_schema" label="Target schema" accept=".sql,.csv" required /></div>
         <details>
           <summary>Options<app-icon class="chev" name="chevron" /></summary>
           <div class="more two">
-            <label class="field" title="Earlier mappings the agent can use as evidence">Past mappings <input class="input" type="file" name="history" accept=".csv,.json"></label>
+            <app-file-drop name="history" label="Past mappings" accept=".csv,.json" hint="Earlier mappings the agent can use as evidence" />
             <label class="field" title="Short code for the source, such as CRM">System code <input class="input" name="source_system" placeholder="CRM"></label>
-            <label class="field" title="Two columns: code and value">Lookup file <input class="input" type="file" name="reference" accept=".csv"></label>
+            <app-file-drop name="reference" label="Lookup file" accept=".csv" hint="Two columns: code and value" />
             <label class="field">Lookup table <input class="input" name="reference_name" placeholder="REF.REF_CUSTOMER_TYPE"></label>
           </div>
         </details>
@@ -71,36 +73,43 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
       </div>
       <div class="tiles">
         <div class="tile"><span class="ti"><app-icon name="rule" /></span><b>{{ spec.rows_profiled.toLocaleString() }}</b><span>Rows profiled</span></div>
-        <div class="tile"><span class="ti"><app-icon name="database" /></span><b>{{ profile().length }}</b><span>Source columns</span></div>
-        <div class="tile"><span class="ti"><app-icon name="columns" /></span><b>{{ spec.target_columns.length }}</b><span>Target columns</span></div>
-        <div class="tile c-pii"><span class="ti"><app-icon name="shield" /></span><b>{{ sensitive() }}</b><span>Sensitive</span></div>
+        <button type="button" class="tile" [attr.aria-pressed]="side() === 'source' && !onlySensitive()" (click)="show('source')"><span class="ti"><app-icon name="database" /></span><b>{{ profile().length }}</b><span>Source columns</span></button>
+        <button type="button" class="tile" [attr.aria-pressed]="side() === 'target'" (click)="show('target')"><span class="ti"><app-icon name="columns" /></span><b>{{ spec.target_columns.length }}</b><span>Target columns</span></button>
+        <button type="button" class="tile c-pii" [attr.aria-pressed]="onlySensitive()" title="Show only sensitive columns" (click)="show('source', !onlySensitive())"><span class="ti"><app-icon name="shield" /></span><b>{{ sensitive() }}</b><span>Sensitive</span></button>
       </div>
       <section class="card clip">
         <div class="cardhead"><h2>Columns</h2>
           <div class="seg" role="group" aria-label="Table">
-            <button type="button" [attr.aria-pressed]="side() === 'source'" (click)="side.set('source')">Source</button>
-            <button type="button" [attr.aria-pressed]="side() === 'target'" (click)="side.set('target')">Target</button>
+            <button type="button" [attr.aria-pressed]="side() === 'source'" (click)="show('source')">Source</button>
+            <button type="button" [attr.aria-pressed]="side() === 'target'" (click)="show('target')">Target</button>
           </div></div>
         <div class="scroll">
           @if (side() === 'source') {
             <table>
               <thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col" title="Share of empty values">Empty</th>
                 <th scope="col" title="Share of distinct values">Distinct</th><th scope="col">Pattern</th><th scope="col">Class</th><th scope="col">Used</th></tr></thead>
-              <tbody>@for (c of profile(); track c.name) {
-                <tr><td class="mono">{{ c.name }}</td><td class="mono muted">{{ c.p.data_type }}</td>
+              <tbody>@for (c of visible(); track c.name) {
+                <tr class="pick" [class.on]="opened() === c.name" (click)="toggle(c.name)">
+                  <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === c.name"><app-icon class="chev" name="chevron" />{{ c.name }}</button></td><td class="mono muted">{{ c.p.data_type }}</td>
                   <td class="num">{{ c.p.null_pct }}%</td>
                   <td><span class="conf c-acc"><span class="bar"><i [style.width.%]="c.p.distinct_pct"></i></span><b style="width: 36px">{{ c.p.distinct_pct }}</b></span></td>
                   <td>@if (c.p.patterns.length) { <span class="chip sq" [title]="patterns(c.p)">{{ c.p.patterns[0].pattern }}</span> }</td>
                   <td>@if (c.p.pii_class; as k) { <span class="chip c-pii"><app-icon name="shield" />{{ k }}</span> }</td>
                   <td>@if (c.used) { <span class="flag c-ok" title="Used"><app-icon name="check" /><span class="sr">Used</span></span> }
                     @else { <span class="muted" title="Not used"><app-icon name="unused" /><span class="sr">Not used</span></span> }</td></tr>
+                @if (opened() === c.name) {
+                  <tr class="sub"><td colspan="7"><app-profile [p]="c.p" />
+                    <div class="row wrap">@for (t of c.targets; track t) {
+                      <button type="button" class="chip c-acc" title="Open mapping" (click)="s.openMapping(t)"><app-icon name="arrow" />{{ t }}</button>
+                    } @empty { <span class="small muted">Not mapped to any target column</span> }</div></td></tr>
+                }
               }</tbody>
             </table>
           } @else {
             <table>
               <thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Description</th><th scope="col">Required</th></tr></thead>
               <tbody>@for (c of spec.target_columns; track c.name) {
-                <tr><td class="mono">{{ c.name }}</td><td class="mono muted">{{ c.data_type }}</td><td>{{ c.description }}</td>
+                <tr class="pick" title="Open mapping" (click)="s.openMapping(c.name)"><td><button type="button" class="rowbtn">{{ c.name }}</button></td><td class="mono muted">{{ c.data_type }}</td><td>{{ c.description }}</td>
                   <td>@if (c.identity) { <span class="chip sq"><app-icon name="key" />Identity</span> } @else if (!c.nullable) { <span class="chip sq c-acc">Required</span> }</td></tr>
               }</tbody>
             </table>
@@ -115,9 +124,15 @@ export class DiscoverComponent {
   readonly mode = signal<'files' | 'db'>('files');
   readonly side = signal<'source' | 'target'>('source');
   readonly profile = computed(() => {
-    const spec = this.s.spec();
-    return Object.entries(spec?.source_profile ?? {}).map(([name, p]) => ({ name, p, used: !spec!.unused_source_columns.includes(name) }));
+    const unused = new Set(this.s.unused());
+    return Object.entries(this.s.spec()?.source_profile ?? {}).map(([name, p]) => ({ name, p, used: !unused.has(name),
+      targets: this.s.mappings().filter(m => m.source_columns.includes(name)).map(m => m.target_column) }));
   });
+  readonly onlySensitive = signal(false);
+  readonly opened = signal<string | null>(null);
+  readonly visible = computed(() => this.profile().filter(c => !this.onlySensitive() || c.p.pii_class));
+  show(side: 'source' | 'target', sensitive = false): void { this.side.set(side); this.onlySensitive.set(sensitive); this.opened.set(null); }
+  toggle(name: string): void { this.opened.set(this.opened() === name ? null : name); }
   readonly sensitive = computed(() => this.profile().filter(c => c.p.pii_class).length);
   patterns(p: ColumnProfile): string { return p.patterns.map(x => `${x.pattern} ${x.pct}%`).join(', '); }
 
