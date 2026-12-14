@@ -3,7 +3,9 @@ import itertools
 
 import httpx
 import pytest
+import sqlglot
 from pydantic import SecretStr
+from sqlglot import exp
 
 from app import check_databricks
 from app.config import settings
@@ -383,3 +385,25 @@ def test_simulated_dev_run_does_not_open_a_real_test(warehouse, monkeypatch):
         m.setattr(settings, "databricks_test_catalog", None)
         assert send(job)["simulated"]
     assert "Deploy to DEV first" in send(job, "TEST", status=400) and warehouse.count("test.dw.fact_order") == 0
+
+
+# ----- The sample script people run in a new workspace -----
+def test_setup_script_gives_a_job_that_loads(warehouse, monkeypatch):
+    script = (SAMPLES / "databricks_setup.sql").read_text(encoding="utf-8")
+    statements = [s for s in sqlglot.parse(script, read="databricks") if s]
+    assert not [s for s in statements if isinstance(s, exp.Command)]   # every statement is understood
+    creates = {f"workspace.{s.this.this.sql()}": s for s in statements if isinstance(s, exp.Create) and s.kind == "TABLE"}
+    inserts = {f"workspace.{s.this.this.sql()}": s.expression for s in statements if isinstance(s, exp.Insert)}
+    for full, create in creates.items():
+        rows = [[None if isinstance(v, exp.Null) else (v.this.name if isinstance(v, exp.Cast) else v.name)
+                 for v in row.expressions] for row in inserts[full].expressions] if full in inserts else None
+        warehouse.create(full, create.sql("databricks"), rows)
+    for name in ("crm.customers", "crm.customer_address", "sales.orders", "ref.stores"):
+        ours, theirs = (warehouse.db.execute(f"SELECT * FROM {t} ORDER BY ALL").fetchall()
+                        for t in (f"workspace.rainai_{name}", f"raw.{name}"))
+        assert ours == theirs and ours
+    monkeypatch.setattr(settings, "databricks_source_catalogs", "workspace")
+    monkeypatch.setattr(settings, "databricks_dev_catalog", "workspace")
+    job = ready(start(source_tables=[f"workspace.rainai_{s[4:]}" for s in SOURCES], target_table="rainai_dw.fact_order"))
+    run = send(job)
+    assert run["passed"] and run["rows_written"] == 300 and warehouse.count("workspace.rainai_dw.fact_order") == 300

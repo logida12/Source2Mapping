@@ -91,6 +91,9 @@ Needs Unity Catalog and a SQL warehouse. Without it, the app works with files an
    docker compose exec rainai python -m app.check_databricks --write dw
    ```
 
+No tables to try it with? Run `samples/retail_orders/databricks_setup.sql` in the Databricks SQL Editor. It creates
+four source tables and a target table in the catalog `workspace`.
+
 Then **New job > Database** lists the tables, and **Deploy** loads DEV and TEST. The target tables must exist.
 
 ### HTTPS
