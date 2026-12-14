@@ -9,6 +9,7 @@ dependencies = [
   "pydantic-settings>=2.3",
   "python-multipart>=0.0.9",
   "sqlglot>=25",
+  "duckdb>=1.4",
 ]
 
 [project.optional-dependencies]

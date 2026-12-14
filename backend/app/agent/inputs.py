@@ -249,11 +249,17 @@ def read_history(file: File) -> list[PastMapping]:
     return out
 
 
-def read_reference(file: File, table: str | None) -> Reference:
+def read_reference_rows(file: File) -> tuple[list[str], list[list[str]]]:
+    """Column names and trimmed rows of a lookup file."""
     head, rows = _rows(file, "Lookup file")
     if len(head) < 2:
         raise InputError(f"Lookup file {file.name} needs two columns: code and value.")
+    return head, [[r[i].strip() if i < len(r) else "" for i in range(len(head))] for r in rows]
+
+
+def read_reference(file: File, table: str | None) -> Reference:
+    head, rows = read_reference_rows(file)
     table = (table or f"REF.{file.stem}").strip()
     if not re.fullmatch(r"\w+(\.\w+){0,2}", table):
         raise InputError("Lookup table must look like SCHEMA.TABLE.")
-    return Reference(table, head[0], head[1], {r[0].strip() for r in rows if r[0].strip()})
+    return Reference(table, head[0], head[1], {r[0] for r in rows if r[0]})

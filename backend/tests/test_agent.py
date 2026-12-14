@@ -143,6 +143,12 @@ def test_profile_dates():
     assert [x.pattern for x in p.patterns] == ["yyyyMMdd", "placeholder 00000000"]
     assert p.null_pct == 25
     assert profile_column("D", "TEXT", ["25/01/2025", "02/03/2025"]).patterns[0].pattern == "dd/MM/yyyy"
+    # One impossible or day-first value does not change how the others are read.
+    for odd in ("31/31/2025", "25/01/2025"):
+        values = ["02/19/2025", "03/28/2025", odd, "04/05/2025"]
+        assert profile_column("D", "TEXT", values).patterns[0].pattern == "MM/dd/yyyy"
+        assert "25.0% of values do not fit MM/dd/yyyy" in choose_rule(
+            "D", profile_column("D", "TEXT", values), "DATE", values).warnings
 
 
 def test_data_fit():

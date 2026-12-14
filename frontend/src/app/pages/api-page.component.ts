@@ -36,6 +36,7 @@ export class ApiPageComponent {
     { method: 'POST', path: '/mapping-jobs', what: 'Start job' },
     { method: 'GET', path: '/mapping-jobs/{job_id}', what: 'Job, decisions and runs' },
     { method: 'DELETE', path: '/mapping-jobs/{job_id}', what: 'Delete job' },
+    { method: 'POST', path: '/mapping-jobs/{job_id}/samples', what: 'Add sample rows again' },
     { method: 'GET', path: '/specs/{job_id}', what: 'Mapping spec' },
     { method: 'PUT', path: '/specs/{job_id}/review', what: 'Save review progress' },
     { method: 'POST', path: '/specs/{job_id}/reviews', what: 'Send decisions, get SQL' },

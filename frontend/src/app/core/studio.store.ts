@@ -12,6 +12,11 @@ type Busy = 'job' | 'generate' | 'checks' | 'deploy' | 'library';
 
 export interface Check { name: string; scope?: string; res: Res; detail: string; }
 export interface Preview { columns: string[]; rows: Record<string, unknown>[]; }
+/** Result of loading the sample rows into a test table. `needs` lists files to add before it can run. */
+export interface TestLoad {
+  tested: boolean; reason: string; needs: ('source_sample' | 'reference')[];
+  rows_read: number; rows_loaded: number; rows_rejected: number; rows_written: number; duration_s: number;
+}
 export interface Run {
   run_id: string; env: Env; target_table: string; started_at: string; duration_s: number; rows_written: number;
   passed: boolean; simulated?: boolean; approved_by: string | null; checks: Check[]; preview: Preview;
@@ -23,7 +28,7 @@ export interface JobSummary {
 }
 interface SavedJob {
   job_id: string; spec: Spec; draft: Spec; review: Mapping[] | null; sql: string | null; problems: string[];
-  checks: Check[] | null; runs: Run[];
+  checks: Check[] | null; load: TestLoad | null; runs: Run[];
 }
 export interface LibraryEntry { source_column: string; target_column: string; rule: string | null; project: string; }
 export type SortKey = 'target' | 'source' | 'confidence' | 'status';
@@ -67,7 +72,9 @@ export class StudioStore {
   readonly sql = signal<string | null>(null);
   readonly problems = signal<string[]>([]);
   readonly checks = signal<Check[] | null>(null);
-  readonly simulatedLoad = signal(false);
+  readonly testLoad = signal<TestLoad | null>(null);
+  /** First loaded rows. The server does not keep them, so they are gone after a refresh. */
+  readonly loaded = signal<Preview | null>(null);
   readonly env = signal<Env>('DEV');
   readonly runs = signal<Run[]>([]);
 
@@ -119,7 +126,7 @@ export class StudioStore {
     discover: !!this.spec(),
     map: !!this.spec() && this.counts().open === 0,
     transform: !!this.sql() && !this.problems().length,
-    validate: !!this.checks() && !this.failed(),
+    validate: !!this.checks() && !this.failed() && !!this.testLoad()?.tested,
     deploy: this.deployed().size > 0,
     jobs: false, library: false, api: false,
   }));
@@ -205,7 +212,7 @@ export class StudioStore {
       this.load(j.draft, j.job_id);
       this.spec.set({ ...j.draft, mappings: j.review ?? j.spec.mappings });
       this.sql.set(j.sql); this.problems.set(j.problems); this.runs.set(j.runs);
-      if (j.checks) this.showChecks(j.checks, true);
+      if (j.checks) this.showChecks(j.checks, j.load);
       this.go(stage);
     } catch (e) { this.fail(e); } finally { this.opening.set(false); }
   }
@@ -256,7 +263,7 @@ export class StudioStore {
   }
 
   /** Generated SQL and checks no longer match once a decision changes. */
-  private clearResults(): void { this.sql.set(null); this.problems.set([]); this.checks.set(null); }
+  private clearResults(): void { this.sql.set(null); this.problems.set([]); this.checks.set(null); this.testLoad.set(null); this.loaded.set(null); }
 
   private setMappings(mappings: Mapping[]): void {
     const spec = this.spec();
@@ -340,12 +347,20 @@ export class StudioStore {
 
   runChecks(): Promise<void> {
     return this.run('checks', async () => {
-      const r = await this.api.postJson<{ checks: Check[]; simulated?: boolean }>(`/specs/${this.job()}/validation-runs`, {});
-      this.showChecks(r.checks, !!r.simulated);
+      const r = await this.api.postJson<{ checks: Check[]; load: TestLoad; preview: Preview }>(`/specs/${this.job()}/validation-runs`, {});
+      this.showChecks(r.checks, r.load, r.preview);
     });
   }
-  private showChecks(server: Check[], simulated: boolean): void {
-    this.simulatedLoad.set(simulated);
+  /** Give the server the sample rows again, then run the checks. */
+  async addSamples(form: FormData): Promise<void> {
+    let added = false;
+    await this.run('checks', async () => { await this.api.postForm(`/mapping-jobs/${this.job()}/samples`, form); added = true; });
+    if (added) await this.runChecks();
+  }
+  private showChecks(server: Check[], load: TestLoad | null, preview: Preview | null = null): void {
+    // Jobs checked before the test load existed have no result: their rows are gone too.
+    this.testLoad.set(load ?? { tested: false, reason: '', needs: ['source_sample'], rows_read: 0, rows_loaded: 0, rows_rejected: 0, rows_written: 0, duration_s: 0 });
+    this.loaded.set(preview?.rows.length ? preview : null);
     this.checks.set([...this.specChecks(), ...server].sort((a, b) => RANK[a.res] - RANK[b.res]));
   }
 

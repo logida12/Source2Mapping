@@ -56,10 +56,9 @@ def _patterns(present: list[str]) -> Counter:
             del counts[p]
         sizes = [int(p[8:-1]) for p in digits]
         counts[f"digits ({min(sizes)}-{max(sizes)})"] = sum(digits.values())
-    if "slash date" in counts:   # a part above 12 shows which one is the day
-        parts = [v.strip().split("/") for v in present if classify(v) == "slash date"]
-        day_first = any(int(p[0]) > 12 for p in parts)
-        counts["dd/MM/yyyy" if day_first else "MM/dd/yyyy"] = counts.pop("slash date")
+    if "slash date" in counts:   # most values decide, so one bad date does not change the rest
+        day_first, month_first = _day_order(present)
+        counts["dd/MM/yyyy" if day_first > month_first else "MM/dd/yyyy"] = counts.pop("slash date")
     distinct = {v.strip().upper() for v in present}
     if distinct and distinct <= FLAGS:
         return Counter({"yes/no": len(present)})
@@ -68,12 +67,22 @@ def _patterns(present: list[str]) -> Counter:
     return counts
 
 
+def _day_order(values: list[str]) -> tuple[int, int]:
+    """How many slash dates can only be day first, and only month first. A part above 12 must be the day."""
+    parts = [[int(x) for x in v.strip().split("/")[:2]] for v in values if classify(v) == "slash date"]
+    return sum(a > 12 >= b for a, b in parts), sum(b > 12 >= a for a, b in parts)
+
+
+def fits_day_order(value: str, pattern: str) -> bool:
+    """False for a slash date whose month is above 12 when read as `pattern`."""
+    a, b = (int(x) for x in value.strip().split("/")[:2])
+    return (b if pattern == "dd/MM/yyyy" else a) <= 12
+
+
 def unclear_day_order(values: list[str]) -> bool:
     """True when every 03/04/2025 style value could be read either way, or the values disagree."""
-    parts = [v.strip().split("/") for v in values if classify(v) == "slash date"]
-    first = any(int(p[0]) > 12 for p in parts)
-    second = any(int(p[1]) > 12 for p in parts)
-    return bool(parts) and first == second
+    day_first, month_first = _day_order(values)
+    return any(classify(v) == "slash date" for v in values) and bool(day_first) == bool(month_first)
 
 
 def profile_column(column: str, data_type: str, values: list[str | None]) -> ColumnProfile:

@@ -37,7 +37,7 @@ def test_full_flow():
     assert "AS CUSTOMER_CATEGORY" not in review["sql"]
     assert review["problems"] == []
     val = client.post(f"/v1/specs/{jid}/validation-runs").json()
-    assert val["simulated"]
+    assert val["passed"] and val["load"]["tested"] and val["load"]["rows_loaded"] == 300
     run = client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"}).json()
     assert run["passed"] and run["simulated"] and run["rows_written"] == 0
     assert client.post("/v1/deployments", json={"job_id": jid, "env": "PROD"}).status_code == 400

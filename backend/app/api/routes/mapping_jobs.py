@@ -4,7 +4,7 @@ from fastapi.concurrency import run_in_threadpool
 from app.agent.inputs import File, InputError
 from app.agent.pipeline import JobFiles
 from app.models.api import JobSummary
-from app.services import jobs
+from app.services import jobs, samples
 from app.storage.store import store
 
 router = APIRouter()
@@ -77,3 +77,19 @@ def get_job(job_id: str) -> dict:
 def delete_job(job_id: str) -> None:
     if not store.delete_job(job_id):
         raise HTTPException(404, "Job not found")
+    samples.drop(job_id)
+
+
+@router.post("/{job_id}/samples", status_code=204)
+async def add_samples(job_id: str, source_sample: UploadFile | None = None, reference: UploadFile | None = None) -> None:
+    """Add sample rows or the lookup file again, for the test load. They are kept in memory only."""
+    job = store.get_job(job_id)
+    if not job or not job.spec:
+        raise HTTPException(404, "Job not found")
+    rows, lookup = await _file(source_sample), await _file(reference)
+    if not rows and not lookup:
+        raise HTTPException(400, "Add sample rows or a lookup file.")
+    try:
+        await run_in_threadpool(samples.add, job_id, job.spec, rows, lookup)
+    except InputError as e:
+        raise HTTPException(400, str(e)) from e

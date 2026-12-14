@@ -12,7 +12,7 @@ from sqlglot import exp
 
 from app.agent.inputs import Column, Reference
 from app.agent.matcher import name_score
-from app.agent.profiler import FLAGS, classify, unclear_day_order
+from app.agent.profiler import FLAGS, classify, fits_day_order, unclear_day_order
 from app.agent.types import DATE_PATTERNS, family, length, precision
 from app.agent.words import words
 from app.models.spec import ColumnProfile
@@ -107,7 +107,8 @@ def _to_date(col: str, source: str, pats: dict[str, float], target_type: str, va
         rule += f"; placeholder 00000000 ({pats[PLACEHOLDER]}% of rows) becomes NULL"
     good = {fmt, PLACEHOLDER}
     label = "slash date" if "/" in fmt else fmt
-    bad = [v for v in values if classify(v) not in good | {label}]
+    bad = [v for v in values if classify(v) not in good | {label}
+           or (classify(v) == "slash date" and not fits_day_order(v, fmt))]
     if bad:
         warnings.append(f"{pct(len(bad), len(values))} of values do not fit {fmt}")
     if "/" in fmt and unclear_day_order(values):

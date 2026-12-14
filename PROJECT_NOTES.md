@@ -40,7 +40,7 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 ### Backend
 - Connections, reviews, validation, deployments and library now use the formats the UI expects.
 - Generated SQL is checked for syntax errors with `sqlglot`.
-- Test loads and deployments are marked as simulated, because no SQL is run.
+- Deployments are marked as simulated, because no SQL is run.
 
 ### Frontend redesign
 - The placeholder pages are built: Discover, Map, Transform, Validate, Deploy, Library and API.
@@ -85,6 +85,17 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - **Top bar:** shows the open mapping; click **Jobs** to go back to the list.
 - Fixed: a gap can be rejected from its details panel; refused fields give a readable message; the status shows Offline when the server stops; the API page lists every endpoint.
 
+### Real test load (14 December)
+- **Validate** runs the generated SQL on the sample rows in a temporary in-memory database (DuckDB), with the target's types, lengths and required columns.
+- It shows how many rows load, and names the column, row and reason for each failure. Any failure blocks **Deploy**.
+- It also reports values that became empty, rows repeated by a lookup file with duplicate codes, and text loaded without a CAST.
+- If the SQL uses a function DuckDB does not have, the result is "Load not tested", not a pass.
+- Sample rows stay in memory only, for the 20 most recent jobs. After a restart, **Validate > Rerun** asks for the files again.
+- Check messages can quote a failing value, and are saved with the job. Values from columns recognised as personal are never quoted.
+- The SQL cannot read files or use the network, and stops after 20 seconds.
+- Passing is strong evidence, not proof: DuckDB stands in for Databricks, and only the sample (up to 1,000 rows) is tested.
+- Fixed: one bad date, such as `31/31/2025`, no longer flips the day and month order for the whole column.
+
 ## Where things are
 
 | What | Where |
@@ -95,13 +106,14 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 | UI state and API calls | `frontend/src/app/core/studio.store.ts` |
 | API routes | `backend/app/api/routes/` |
 | Mapping agent | `backend/app/agent/` |
+| Test load (DuckDB) | `backend/app/services/testload.py` |
 | Saved data (SQLite) | `backend/app/storage/store.py` |
 | Docker setup | `Dockerfile`, `docker-compose.yml` |
 
 ## Not built yet
 
 - [ ] **Joins between source tables:** the agent maps one source table to one target table per job.
-- [ ] **Database connection:** the test load and deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
+- [ ] **Database connection:** deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
 - [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
 - [ ] **Login:** there is none. Add one, and HTTPS, before other people use the app.
 

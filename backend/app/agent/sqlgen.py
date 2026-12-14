@@ -1,4 +1,6 @@
 """Render approved mappings as load SQL for a dialect."""
+import re
+
 import sqlglot
 from sqlglot.errors import SqlglotError
 
@@ -12,7 +14,7 @@ def sql_problems(sql: str, dialect: str) -> list[str]:
     try:
         sqlglot.parse(sql, read=dialect)
     except SqlglotError as e:
-        return [str(e)]
+        return [re.sub(r"\x1b\[\d*m", "", str(e))]   # sqlglot underlines the error for terminals
     return []
 
 

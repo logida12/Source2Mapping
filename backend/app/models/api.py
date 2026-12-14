@@ -7,6 +7,18 @@ from app.models.spec import Mapping, Spec
 Env = Literal["DEV", "TEST", "PROD"]
 
 
+class LoadResult(BaseModel):
+    """The last test load. Loaded rows are sent to the browser once and never saved."""
+    tested: bool
+    reason: str = ""  # why it was not tested
+    needs: list[str] = []  # files that would let it run: source_sample, reference
+    rows_read: int = 0
+    rows_loaded: int = 0
+    rows_rejected: int = 0
+    rows_written: int = 0
+    duration_s: float = 0
+
+
 class Job(BaseModel):
     job_id: str
     status: Literal["running", "waiting_for_review", "resumed", "done", "failed"]
@@ -18,6 +30,7 @@ class Job(BaseModel):
     problems: list[str] = []
     notes: list[str] = []
     checks: list[dict] | None = None  # from the last validation run; None once a decision changes
+    load: LoadResult | None = None  # the test load in that run
 
 
 class JobSummary(BaseModel):

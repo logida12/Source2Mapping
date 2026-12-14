@@ -116,7 +116,7 @@ export class AppComponent {
       discover: `${Object.keys(spec.source_profile ?? {}).length} source columns`,
       map: c.open ? `${c.open} to review` : 'All reviewed',
       transform: !s.sql() ? 'Not generated' : s.problems().length ? 'SQL has errors' : 'SQL ready',
-      validate: !checks ? 'Not run' : s.failed() ? `${s.failed()} failed` : 'Passed',
+      validate: !checks ? 'Not run' : s.failed() ? `${s.failed()} failed` : s.testLoad()?.tested ? 'Passed' : 'Load not tested',
       deploy: s.deployed().size ? ENVS.filter(e => s.deployed().has(e)).join(', ') + (s.runs().some(r => r.simulated) ? ' (simulated)' : '') : 'Not deployed',
     };
   });
