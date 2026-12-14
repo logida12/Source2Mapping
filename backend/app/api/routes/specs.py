@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
-from app.models.api import Job, ReviewRequest
+from app.models.api import Job, ReviewRequest, SaveReviewRequest
 from app.models.spec import Spec
 from app.services import jobs, validation
 from app.storage.store import store
@@ -9,7 +9,7 @@ router = APIRouter()
 
 
 def _job(job_id: str) -> Job:
-    job = store.jobs.get(job_id)
+    job = store.get_job(job_id)
     if not job or not job.spec:
         raise HTTPException(404, "Spec not found")
     return job
@@ -18,6 +18,15 @@ def _job(job_id: str) -> Job:
 @router.get("/{job_id}")
 def get_spec(job_id: str) -> Spec:
     return _job(job_id).spec
+
+
+@router.put("/{job_id}/review", status_code=204)
+def save_review(job_id: str, req: SaveReviewRequest) -> None:
+    """Save the reviewer's work so far, without generating SQL."""
+    try:
+        jobs.save_review(_job(job_id), req.mappings)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.post("/{job_id}/reviews")

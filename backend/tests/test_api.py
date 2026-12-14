@@ -75,3 +75,73 @@ def test_library_dedupes_and_feeds_the_next_job():
     spec = client.get(f"/v1/specs/{_start_job()}").json()
     m = next(m for m in spec["mappings"] if m["target_column"] == "CUSTOMER_ID")
     assert m["evidence"] == ["Earlier: CUST_ID -> CUSTOMER_ID (src.CUST_ID)"]
+
+
+def _restart() -> None:
+    """Forget everything but the database file, as a restart does."""
+    from app.storage import store as module
+    module.store.__init__(module.store.path)
+
+
+def test_work_in_progress_survives_a_restart():
+    jid = _start_job()
+    mappings = client.get(f"/v1/specs/{jid}").json()["mappings"]
+    for m in mappings:
+        if m["status"] in {"review", "gap"}:
+            m.update(status="approved", reviewer_decision="edit", expression="'X'", source_columns=["BRANCH_CD"])
+    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings}).status_code == 204
+    _restart()
+    job = client.get(f"/v1/mapping-jobs/{jid}").json()
+    assert job["review"] == mappings
+    assert job["draft"]["mappings"] != mappings and job["sql"] is None
+    listed = next(j for j in client.get("/v1/mapping-jobs").json() if j["job_id"] == jid)
+    assert (listed["total"], listed["to_review"]) == (11, 0)
+
+    _review(jid, RISK_CATEGORY={"decision": "edit", "expression": "'LOW'"})
+    client.post(f"/v1/specs/{jid}/validation-runs")
+    client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"})
+    client.post("/v1/deployments", json={"job_id": jid, "env": "TEST"})
+    _restart()
+    job = client.get(f"/v1/mapping-jobs/{jid}").json()
+    assert "INSERT INTO" in job["sql"] and job["checks"] and [r["env"] for r in job["runs"]] == ["TEST", "DEV"]
+    assert job["review"] == mappings   # generating SQL keeps the reviewer's own view
+
+    client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings})
+    job = client.get(f"/v1/mapping-jobs/{jid}").json()
+    assert job["sql"] is None and job["checks"] is None   # out of date after a change
+
+
+def test_job_list_shows_progress():
+    def listed() -> tuple:
+        j = next(j for j in client.get("/v1/mapping-jobs").json() if j["job_id"] == jid)
+        return j["generated"], j["checked"], j["deployed"], j["simulated"]
+
+    jid = _start_job()
+    assert listed() == (False, False, [], False)
+    _review(jid, RISK_CATEGORY={"decision": "edit", "expression": "'LOW'"})
+    assert listed() == (True, False, [], False)
+    client.post(f"/v1/specs/{jid}/validation-runs")
+    for env in ("TEST", "DEV", "DEV"):
+        client.post("/v1/deployments", json={"job_id": jid, "env": env})
+    assert listed() == (True, True, ["DEV", "TEST"], True)
+
+
+def test_review_must_match_the_job():
+    jid = _start_job()
+    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": []}).status_code == 400
+
+
+def test_delete_job():
+    jid = _start_job()
+    client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"})
+    assert client.delete(f"/v1/mapping-jobs/{jid}").status_code == 204
+    assert client.get(f"/v1/mapping-jobs/{jid}").status_code == 404
+    assert client.delete(f"/v1/mapping-jobs/{jid}").status_code == 404
+
+
+def test_uploaded_rows_are_not_stored():
+    from app.storage.store import store
+    _start_job()
+    data = store.path.read_bytes()
+    for value in (b"912633920", b"wei.garcia0@example.com", b"19930128"):   # first row of the sample
+        assert value not in data

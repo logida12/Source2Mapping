@@ -3,11 +3,13 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 /** 24x24 stroke icons, one path string each. */
 const PATHS = {
   logo: 'M4 7h4c7 0 1 10 8 10h4M4 17h4M16 7h4',
-  discover: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
-  map: 'M4 6h5M4 12h5M4 18h5M15 6h5M15 12h5M15 18h5M9 6c3 0 3 6 6 6M9 12c3 0 3 6 6 6',
-  transform: 'M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 4l-3 16',
+  jobs: 'M12 3l9 4.500-9 4.500-9-4.500zM3 12l9 4.500 9-4.500M3 16.500L12 21l9-4.500',
+  discover: 'M11 3.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zM16.500 16.500L21 21M8 13v-2M11 13V8M14 13v-3.500',
+  map: 'M3 4h6v5H3zM3 15h6v5H3zM15 9.500h6v5h-6zM9 6.500c4 0 2 5.500 6 5.500M9 17.500c4 0 2-5.500 6-5.500',
+  transform: 'M3 5h18v14H3zM9.500 9.500L7 12l2.500 2.500M14.500 9.500L17 12l-2.500 2.500',
   validate: 'M9 4h6v3H9zM9 5.5H6V20h12V5.5h-3M9 13.5l2 2 4-4',
-  deploy: 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v5h16v-5',
+  deploy: 'M8 18H7a4.500 4.500 0 0 1-.4-9 6 6 0 0 1 11.400 1.600A3.800 3.800 0 0 1 17.500 18H16M12 20.500V12M9 14.500l3-3 3 3',
+  rail: 'M4 5h16v14H4zM9.500 5v14M16 9.500L13.500 12l2.500 2.500',
   library: 'M5 4h4v16H5zM9 4h4v16H9zM14 5l4-1 3 15-4 1z',
   api: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   columns: 'M4 5h16v14H4zM4 10h16M10 5v14',
@@ -37,6 +39,7 @@ const PATHS = {
   grip: 'M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01',
   back: 'M14 6l-6 6 6 6',
   next: 'M10 6l6 6-6 6',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   plus: 'M12 5v14M5 12h14',
   play: 'M8 5l11 7-11 7z',
   save: 'M6 4h12v17l-6-4-6 4z',
@@ -44,15 +47,29 @@ const PATHS = {
   database: 'M12 3c4.500 0 7 1.300 7 3s-2.500 3-7 3-7-1.300-7-3 2.500-3 7-3zM5 6v12c0 1.700 2.500 3 7 3s7-1.300 7-3V6M5 12c0 1.700 2.500 3 7 3s7-1.300 7-3',
   skip: 'M5 5l8 7-8 7zM18 5v14',
 };
+/** Shapes tinted behind the strokes, so the main icons read as solid objects. */
+const TINTS: Partial<Record<IconName, string>> = {
+  jobs: 'M12 3l9 4.500-9 4.500-9-4.500z',
+  discover: 'M11 3.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15z',
+  map: 'M3 4h6v5H3zM3 15h6v5H3zM15 9.500h6v5h-6z',
+  transform: 'M3 5h18v14H3z',
+  validate: 'M6 5.500h12V20H6z',
+  deploy: 'M7 18a4.500 4.500 0 0 1-.4-9 6 6 0 0 1 11.400 1.600A3.800 3.800 0 0 1 17.500 18z',
+  library: 'M5 4h8v16H5zM14 5l4-1 3 15-4 1z',
+  api: 'M6 8h12v3a6 6 0 0 1-12 0z',
+  database: 'M5 6c0 4 14 4 14 0v12c0 4-14 4-14 0z',
+  columns: 'M4 5h16v5H4z',
+};
 export type IconName = keyof typeof PATHS;
 
 @Component({
   selector: 'app-icon',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-    stroke-linejoin="round" aria-hidden="true"><path [attr.d]="d()" /></svg>`,
+    stroke-linejoin="round" aria-hidden="true">@if (tint(); as t) { <path [attr.d]="t" fill="currentColor" stroke="none" opacity=".26" /> }<path [attr.d]="d()" /></svg>`,
 })
 export class IconComponent {
   readonly name = input.required<IconName>();
   readonly d = computed(() => PATHS[this.name()]);
+  readonly tint = computed(() => TINTS[this.name()]);
 }

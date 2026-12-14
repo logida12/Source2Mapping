@@ -3,7 +3,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.agent.inputs import File, InputError
 from app.agent.pipeline import JobFiles
-from app.models.api import Job
+from app.models.api import JobSummary
 from app.services import jobs
 from app.storage.store import store
 
@@ -58,9 +58,22 @@ async def start_mapping_job(
     return {"job_id": job.job_id, "status": job.status, "inputs": inputs, "spec": job.spec}
 
 
+@router.get("")
+def list_jobs() -> list[JobSummary]:
+    """Saved jobs, last changed first."""
+    return store.list_jobs()
+
+
 @router.get("/{job_id}")
-def get_job(job_id: str) -> Job:
-    job = store.jobs.get(job_id)
+def get_job(job_id: str) -> dict:
+    """Everything needed to carry on with a job, including its deployment runs."""
+    job = store.get_job(job_id)
     if not job:
         raise HTTPException(404, "Job not found")
-    return job
+    return {**job.model_dump(), "runs": store.list_runs(job_id)}
+
+
+@router.delete("/{job_id}", status_code=204)
+def delete_job(job_id: str) -> None:
+    if not store.delete_job(job_id):
+        raise HTTPException(404, "Job not found")

@@ -9,12 +9,12 @@ router = APIRouter()
 
 @router.post("")
 def create_deployment(req: DeploymentRequest) -> dict:
-    job = store.jobs.get(req.job_id)
+    job = store.get_job(req.job_id)
     if not job or not job.spec:
         raise HTTPException(404, "Job not found")
     try:
         run = deploy(req, job.spec.target_table)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    store.runs.insert(0, run)
+    store.add_run(req.job_id, run)
     return run

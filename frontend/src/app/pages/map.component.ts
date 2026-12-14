@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { MapFilter, SortKey, StudioStore, canApprove, isOpen } from '../core/studio.store';
+import { Status } from '../models/spec';
 import { ConfidenceComponent } from '../shared/confidence.component';
 import { EmptyComponent } from '../shared/empty.component';
 import { IconComponent, IconName } from '../shared/icon.component';
@@ -34,7 +35,7 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
     </div>
     @if (!s.spec()) {
       <div class="card"><app-empty icon="map" heading="No mappings yet" text="Run a job to see suggestions here.">
-        <button type="button" class="btn primary" (click)="s.go('discover')">New job</button></app-empty></div>
+        <button type="button" class="btn primary" (click)="s.startNew()">New job</button></app-empty></div>
     } @else {
       <div class="tiles" role="group" aria-label="Filter mappings">
         @for (t of tiles(); track t.id) {
@@ -42,9 +43,9 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
             <span class="ti"><app-icon [name]="t.icon" /></span><b>{{ t.n }}</b><span>{{ t.label }}</span></button>
         }
       </div>
-      <div class="progress c-acc" title="Mappings approved or rejected">
-        <span class="bar" role="progressbar" aria-label="Decided" aria-valuemin="0" [attr.aria-valuemax]="s.counts().total" [attr.aria-valuenow]="s.counts().decided">
-          <i [style.width.%]="100 * s.counts().decided / s.counts().total"></i></span>
+      <div class="progress">
+        <span class="mix" role="progressbar" aria-label="Decided" aria-valuemin="0" [attr.aria-valuemax]="s.counts().total" [attr.aria-valuenow]="s.counts().decided">
+          @for (x of mix(); track x.label) { <i class="{{ x.tone }}" [style.flex-grow]="x.n" [title]="x.n + ' ' + x.label"></i> }</span>
         <span class="num">{{ s.counts().decided }} / {{ s.counts().total }} decided</span>
       </div>
 
@@ -128,6 +129,13 @@ export class MapComponent {
       { id: 'gap', n: c.gap, label: 'Gap', icon: 'gap', tone: 'c-bad', tip: 'No source found' },
       { id: 'unused', n: c.unused, label: 'Unused source', icon: 'unused', tone: 'c-mute', tip: 'Source columns that are not loaded' },
     ];
+  });
+  /** Share of columns in each state. */
+  readonly mix = computed(() => {
+    const n = (...st: Status[]) => this.s.mappings().filter(m => st.includes(m.status)).length;
+    return [{ label: 'approved', tone: 'c-acc', n: n('approved') }, { label: 'recommended', tone: 'c-ok', n: n('recommended') },
+      { label: 'to review', tone: 'c-warn', n: n('review') }, { label: 'without a source', tone: 'c-bad', n: n('gap') },
+      { label: 'rejected', tone: 'c-mute', n: n('rejected') }].filter(x => x.n);
   });
   readonly unused = computed(() => {
     const profiles = new Map(Object.entries(this.s.spec()?.source_profile ?? {}));

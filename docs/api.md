@@ -4,8 +4,11 @@
 |---|---|---|
 | GET  | /v1/connections | Named database connections (names only) |
 | POST | /v1/mapping-jobs | Start a job: target schema plus source files or a connection (multipart) |
-| GET  | /v1/mapping-jobs/{job_id} | Job status |
+| GET  | /v1/mapping-jobs | Saved jobs with their progress, last changed first |
+| GET  | /v1/mapping-jobs/{job_id} | A job with its spec, review so far, SQL, checks and runs |
+| DELETE | /v1/mapping-jobs/{job_id} | Delete a job and its runs |
 | GET  | /v1/specs/{job_id} | The mapping spec |
+| PUT  | /v1/specs/{job_id}/review | Save the review so far, without generating SQL |
 | POST | /v1/specs/{job_id}/reviews | Send decisions; the agent resumes and returns the load SQL |
 | POST | /v1/specs/{job_id}/validation-runs | Load a test copy and reconcile it |
 | GET  | /v1/environments | Deployment targets and whether each is configured |

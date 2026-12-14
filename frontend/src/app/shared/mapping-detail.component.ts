@@ -37,6 +37,7 @@ import { StatusComponent } from './status.component';
         @if (editing()) {
           <button type="button" class="btn tonal grow" [disabled]="!draft().trim() || !!error()" (click)="s.saveEdit(m, draft().trim())">Save</button>
           @if (m.status !== 'gap' || s.proposal()) { <button type="button" class="btn quiet" (click)="cancelEdit()">Cancel</button> }
+          @else { <button type="button" class="btn danger" title="Leave this column out of the load" (click)="mode.set('reject')">Reject</button> }
         } @else if (rejecting()) {
           <button type="button" class="btn danger grow" (click)="s.reject(m, reason().trim())">Reject</button>
           <button type="button" class="btn quiet" (click)="mode.set(null)">Cancel</button>
@@ -152,7 +153,7 @@ export class MappingDetailComponent {
 
   readonly decided = computed(() => { const m = this.s.current(); return !!m && isDecided(m); });
   /** A gap has nothing to approve, so it opens ready to write. */
-  readonly editing = computed(() => this.mode() === 'edit' || this.s.current()?.status === 'gap');
+  readonly editing = computed(() => this.mode() === 'edit' || (this.s.current()?.status === 'gap' && this.mode() !== 'reject'));
   readonly rejecting = computed(() => this.mode() === 'reject');
   readonly error = computed(() => sqlError(this.draft()));
   readonly at = computed(() => this.s.rows().findIndex(m => m.target_column === this.s.selected()));

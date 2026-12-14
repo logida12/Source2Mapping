@@ -16,10 +16,10 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
   <div class="page">
-    @if (s.busy() === 'job') {
+    @if (s.busy() === 'job' || s.opening()) {
       <div class="pagehead"><h1>Discover</h1></div>
       <div class="card pad stack" role="status">
-        <div class="row"><span class="spin"></span><h2>Profiling and matching…</h2></div>
+        <div class="row"><span class="spin"></span><h2>{{ s.opening() ? 'Opening…' : 'Profiling and matching…' }}</h2></div>
         @for (w of [90, 70, 80, 55, 75]; track w) { <div class="skel" [style.width.%]="w"></div> }
       </div>
     }
@@ -28,54 +28,52 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
       <div class="card"><app-empty icon="api" heading="Server offline" text="Start the server, then reload this page." /></div>
     } @else if (!s.spec() || s.newJob()) {
       <!-- Hidden, not removed, while the agent runs: if a file is refused, the others are still there. -->
-      <div [style.display]="s.busy() === 'job' ? 'none' : 'contents'">
+      <div [style.display]="s.busy() === 'job' || s.opening() ? 'none' : 'contents'">
       <div class="pagehead"><h1>New job</h1>
-        @if (s.spec()) { <button type="button" class="btn quiet" (click)="s.newJob.set(false)">Cancel</button> }
+        @if (s.spec() || s.jobs().length) { <button type="button" class="btn quiet" (click)="cancel()">Cancel</button> }
       </div>
-      <form class="card pad stack" style="gap: var(--s4); max-width: 800px" (submit)="submit($event)">
-        <div class="row wrap"><h2 class="grow row"><app-icon name="database" />Source</h2>
-          <div class="seg" role="group" aria-label="Source type">
-            <button type="button" [attr.aria-pressed]="mode() === 'files'" (click)="mode.set('files')">Files</button>
-            <button type="button" [attr.aria-pressed]="mode() === 'db'" (click)="mode.set('db')">Database</button>
-          </div></div>
-        @if (mode() === 'files') {
-          <div class="two">
-            <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" required />
-            <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="Recommended: lets the agent profile real values" />
-          </div>
-        } @else if (!s.conns().length) {
-          <div class="banner c-acc"><app-icon name="info" /><span>No database connections are set up yet. Use files instead.</span></div>
-        } @else {
-          <div class="two">
-            <label class="field">Connection <select class="input" name="source_connection" required>
-              @for (c of s.conns(); track c) { <option>{{ c }}</option> }</select></label>
-            <label class="field">Table <input class="input" name="source_table" placeholder="CUSTOMER_MASTER" required></label>
-          </div>
-        }
-        <h2 class="row"><app-icon name="columns" />Target</h2>
-        <div class="two"><app-file-drop name="target_schema" label="Target schema" accept=".sql,.csv" required /></div>
-        <details>
-          <summary>Options<app-icon class="chev" name="chevron" /></summary>
-          <div class="more two">
+      <form class="stack" style="gap: var(--s4)" (submit)="submit($event)">
+        <div class="pair">
+          <section class="card pad stack">
+            <div class="row wrap"><span class="ti c-acc"><app-icon name="database" /></span><h2 class="grow">Source</h2>
+              <div class="seg" role="group" aria-label="Source type">
+                <button type="button" [attr.aria-pressed]="mode() === 'files'" (click)="mode.set('files')">Files</button>
+                <button type="button" [attr.aria-pressed]="mode() === 'db'" (click)="mode.set('db')">Database</button>
+              </div></div>
+            @if (mode() === 'files') {
+              <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" required />
+              <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="Recommended: lets the agent profile real values" />
+            } @else if (!s.conns().length) {
+              <div class="banner c-acc"><app-icon name="info" /><span>No database connections are set up yet. Use files instead.</span></div>
+            } @else {
+              <label class="field">Connection <select class="input" name="source_connection" required>
+                @for (c of s.conns(); track c) { <option>{{ c }}</option> }</select></label>
+              <label class="field">Table <input class="input" name="source_table" placeholder="CUSTOMER_MASTER" required></label>
+            }
+          </section>
+          <span class="joint"><app-icon name="arrow" /></span>
+          <section class="card pad stack">
+            <div class="row"><span class="ti c-acc"><app-icon name="columns" /></span><h2>Target</h2></div>
+            <app-file-drop name="target_schema" label="Target schema" accept=".sql,.csv" required />
+          </section>
+        </div>
+        <section class="card pad stack">
+          <div class="row"><span class="ti c-mute"><app-icon name="library" /></span><h2>Extra context <small class="muted">optional</small></h2></div>
+          <div class="two wideset">
             <app-file-drop name="history" label="Past mappings" accept=".csv,.json" hint="Earlier mappings the agent can use as evidence" />
-            <label class="field" title="Short code for the source, such as CRM">System code <input class="input" name="source_system" placeholder="CRM"></label>
             <app-file-drop name="reference" label="Lookup file" accept=".csv" hint="Two columns: code and value" />
             <label class="field">Lookup table <input class="input" name="reference_name" placeholder="REF.REF_CUSTOMER_TYPE"></label>
+            <label class="field" title="Short code for the source, such as CRM">System code <input class="input" name="source_system" placeholder="CRM"></label>
           </div>
-        </details>
+        </section>
         <div><button class="btn primary" [disabled]="mode() === 'db' && !s.conns().length"><app-icon name="play" />Run agent</button></div>
       </form>
       </div>
     } @else {
       @let spec = s.spec()!;
       <div class="pagehead"><h1>Discover</h1>
-        <button type="button" class="btn quiet" (click)="s.newJob.set(true)"><app-icon name="plus" />New job</button>
+        <button type="button" class="btn quiet" (click)="s.startNew()"><app-icon name="plus" />New job</button>
         <button type="button" class="btn primary" (click)="s.go('map')">Review<app-icon name="arrow" /></button>
-      </div>
-      <div class="card pad row wrap" style="gap: var(--s3)">
-        <span class="chip c-acc"><app-icon name="database" />Source</span><code>{{ spec.source_table }}</code>
-        <app-icon class="muted" name="arrow" />
-        <span class="chip c-acc"><app-icon name="columns" />Target</span><code>{{ spec.target_table }}</code>
       </div>
       <div class="tiles">
         <div class="tile"><span class="ti"><app-icon name="rule" /></span><b>{{ spec.rows_profiled.toLocaleString() }}</b><span>Rows profiled</span></div>
@@ -127,6 +125,7 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
 })
 export class DiscoverComponent {
   readonly s = inject(StudioStore);
+  cancel(): void { if (this.s.spec()) this.s.newJob.set(false); else this.s.go('jobs'); }
   readonly mode = signal<'files' | 'db'>('files');
   readonly side = signal<'source' | 'target'>('source');
   readonly profile = computed(() => {

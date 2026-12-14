@@ -1,4 +1,5 @@
 from app.models.api import Job
+from app.storage.store import store
 
 
 def run_validation(job: Job) -> dict:
@@ -16,6 +17,8 @@ def run_validation(job: Job) -> dict:
          "res": "Skipped",
          "detail": "Simulated: the test load is not implemented yet, so no data was checked."},
     ]
+    job.checks = checks
+    store.save_job(job)
     return {"job_id": job.job_id, "source": f"{job.spec.source_table} (simulated, no data was read)",
             "target_table": job.spec.target_table, "rows_written": 0, "duration_s": 0,
             "simulated": True, "passed": not missing, "checks": checks}

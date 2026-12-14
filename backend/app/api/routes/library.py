@@ -9,13 +9,10 @@ router = APIRouter()
 @router.get("")
 def list_library() -> dict:
     """Saved mappings used as evidence in future jobs."""
-    return {"entries": store.library}
+    return {"entries": store.list_library()}
 
 
 @router.post("")
 def add_to_library(req: LibraryAddRequest) -> dict:
-    existing = {(e.source_column, e.target_column, e.project) for e in store.library}
-    new = [e for e in req.entries
-           if (e.source_column, e.target_column, e.project) not in existing]
-    store.library.extend(new)
-    return {"added": len(new), "entries": store.library}
+    added = store.add_library(req.entries)
+    return {"added": added, "entries": store.list_library()}

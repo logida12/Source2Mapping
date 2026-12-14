@@ -1,8 +1,8 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from app.models.spec import Spec
+from app.models.spec import Mapping, Spec
 
 Env = Literal["DEV", "TEST", "PROD"]
 
@@ -12,10 +12,30 @@ class Job(BaseModel):
     status: Literal["running", "waiting_for_review", "resumed", "done", "failed"]
     inputs: dict = {}
     spec: Spec | None = None
-    draft: Spec | None = Field(None, exclude=True)  # the agent's spec, before any review
+    draft: Spec | None = None  # the agent's spec, before any review
+    review: list[Mapping] | None = None  # the mappings as the reviewer last left them
     sql: str | None = None
     problems: list[str] = []
     notes: list[str] = []
+    checks: list[dict] | None = None  # from the last validation run; None once a decision changes
+
+
+class JobSummary(BaseModel):
+    job_id: str
+    created_at: str
+    updated_at: str
+    source_table: str
+    target_table: str
+    total: int
+    to_review: int
+    generated: bool  # the load SQL is written and matches the review
+    checked: bool  # the checks have run on that SQL
+    deployed: list[Env]
+    simulated: bool  # at least one of those deployments ran no SQL
+
+
+class SaveReviewRequest(BaseModel):
+    mappings: list[Mapping]
 
 
 class ReviewDecision(BaseModel):

@@ -18,11 +18,11 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 
 ## Try the sample job
 
-1. On **Discover**, choose **Files** and upload these from `samples/crm_customer/`:
+1. On **Jobs**, click **New job**, keep **Files** selected and upload these from `samples/crm_customer/`:
    - Source schema: `source_schema.sql`
    - Sample rows: `source_sample.csv` (made-up people; without it the agent cannot check dates and numbers)
    - Target schema: `target_schema.sql`
-   - Under **Options**: `history.csv`, `ref_customer_type.csv`, system code `CRM`, lookup table `REF.REF_CUSTOMER_TYPE`
+   - Under **Extra context**: `history.csv`, `ref_customer_type.csv`, system code `CRM`, lookup table `REF.REF_CUSTOMER_TYPE`
 2. Click **Run agent**, then **Review**.
 3. On **Map**, approve the recommended rows and decide the rest. `RISK_CATEGORY` has no source column, so write a rule for it, for example `'LOW'`.
 4. Continue through **Transform**, **Validate** and **Deploy**.
@@ -70,6 +70,21 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - New test data: `samples/erp_orders/`. To teach the agent a new abbreviation, add it to `backend/app/agent/words.py`.
 - Fixed: undoing a decision after generating SQL left the old decision in the SQL.
 
+### Saved data (13 December)
+- Jobs, review decisions, generated SQL, check results, deployment runs and the library now survive restarts and rebuilds.
+- Each decision is saved as you make it. The **Jobs** page lists them to reopen or delete.
+- Refreshing the page returns to the same job and page.
+- It is all in one SQLite file, `rainai.db`, in the Docker volume `rainai-data`. Uploaded files and their rows are not kept; the column profiles are.
+- `docker compose down` keeps the data. **`docker compose down -v` deletes it.**
+- Back up: `docker compose cp rainai:/app/data/rainai.db ./rainai-backup.db`
+
+### Enterprise look (13 December)
+- **Sidebar:** dark and full height in every theme, with two-tone icons. Each step shows where it stands, such as "5 to review". It can be collapsed, and the choice is saved.
+- **Jobs:** now the home page. Counts filter the list, and each job shows its progress and next step.
+- **New job:** source and target side by side, with every optional field visible.
+- **Top bar:** shows the open mapping; click **Jobs** to go back to the list.
+- Fixed: a gap can be rejected from its details panel; refused fields give a readable message; the status shows Offline when the server stops; the API page lists every endpoint.
+
 ## Where things are
 
 | What | Where |
@@ -80,12 +95,12 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 | UI state and API calls | `frontend/src/app/core/studio.store.ts` |
 | API routes | `backend/app/api/routes/` |
 | Mapping agent | `backend/app/agent/` |
+| Saved data (SQLite) | `backend/app/storage/store.py` |
 | Docker setup | `Dockerfile`, `docker-compose.yml` |
 
 ## Not built yet
 
 - [ ] **Joins between source tables:** the agent maps one source table to one target table per job.
-- [ ] **Saved data:** jobs and the library are kept in memory (`backend/app/storage/store.py`) and are lost when the container restarts.
 - [ ] **Database connection:** the test load and deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
 - [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
 - [ ] **Login:** there is none. Add one, and HTTPS, before other people use the app.

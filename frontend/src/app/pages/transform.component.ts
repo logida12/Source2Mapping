@@ -23,7 +23,7 @@ import { IconComponent } from '../shared/icon.component';
       <div class="card pad stack" role="status"><div class="row"><span class="spin"></span><h2>Writing SQL…</h2></div>
         @for (w of [40, 60, 75, 50, 65]; track w) { <div class="skel" [style.width.%]="w"></div> }</div>
     } @else if (!s.spec()) {
-      <div class="card"><app-empty icon="transform" heading="No job yet" text="Run a job first."><button type="button" class="btn primary" (click)="s.go('discover')">New job</button></app-empty></div>
+      <div class="card"><app-empty icon="transform" heading="No job yet" text="Run a job first."><button type="button" class="btn primary" (click)="s.startNew()">New job</button></app-empty></div>
     } @else if (s.sql()) {
       @for (p of s.problems(); track p) { <div class="banner c-bad" role="alert"><app-icon name="gap" /><span class="sql">{{ p }}</span></div> }
       <section class="card clip">
