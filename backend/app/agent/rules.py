@@ -49,10 +49,11 @@ def pct(part: int, whole: int) -> str:
     return "under 0.1%" if 0 < share < .05 else f"{share:.1f}%"
 
 
-def choose_rule(src: str, profile: ColumnProfile, target_type: str, values: list[str] | None = None) -> Rule:
-    """`values` are the sampled values, empty ones left out."""
+def choose_rule(src: str, profile: ColumnProfile, target_type: str, values: list[str] | None = None,
+                alias: str = "src") -> Rule:
+    """`values` are the sampled values, empty ones left out. `alias` is the source table's name in the SQL."""
     values = values or []
-    col, pats = f"src.{quote(src)}", {p.pattern: p.pct for p in profile.patterns}
+    col, pats = f"{alias}.{quote(src)}", {p.pattern: p.pct for p in profile.patterns}
     s, t = family(profile.data_type), family(target_type)
     if profile.pii_class == "PII":
         return _mask(src, col, target_type)
@@ -208,7 +209,7 @@ def lookup_rule(src: Column, profile: ColumnProfile, target: Column, ref: Refere
         shown = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
         rows = pct(sum(counts[c] for c in missing), len(values))
         warnings.append(f"Codes {shown} are missing from {ref.table} ({rows} of rows): needs a business decision")
-    col = f"src.{quote(src.name)}"
+    col = f"{src.table or 'src'}.{quote(src.name)}"
     return Rule("lookup", f"COALESCE(ref.{quote(ref.value_column)}, 'UNKNOWN')",
                 f"Look up {src.name} in {ref.table}; unmatched codes become UNKNOWN", warnings,
                 [f"LEFT JOIN {ref.table} ref ON ref.{quote(ref.code_column)} = {col}"], note)

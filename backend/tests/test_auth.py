@@ -128,7 +128,7 @@ def test_history_names_the_person_not_the_browser():
     first, second = mappings[1], mappings[2]
     first.update(status="approved", reviewer_decision="approve", reviewed_by="Somebody Else")
     second.update(status="rejected", reviewer_decision="reject", reviewer_comment="Not needed")
-    assert rae.put(f"/v1/specs/{jid}/review", json={"mappings": mappings, "revision": 0}).json() == {"revision": 1}
+    assert rae.put(f"/v1/specs/{jid}/review", json={"mappings": mappings, "revision": 0}).json()["revision"] == 1
     review = admin.get(f"/v1/mapping-jobs/{jid}").json()["review"]
     assert [m["reviewed_by"] for m in review[:4]] == [None, "Rae", "Rae", None]
 

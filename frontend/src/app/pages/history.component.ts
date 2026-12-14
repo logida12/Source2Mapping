@@ -14,6 +14,10 @@ const ACTIONS: Record<string, { label: string; icon: IconName; tone: string }> =
   'mapping.edited': { label: 'Edited and approved', icon: 'edit', tone: 'c-ok' },
   'mapping.rejected': { label: 'Rejected', icon: 'close', tone: 'c-bad' },
   'mapping.reopened': { label: 'Reopened', icon: 'undo', tone: 'c-warn' },
+  'join.approved': { label: 'Approved join', icon: 'join', tone: 'c-ok' },
+  'join.edited': { label: 'Changed join', icon: 'join', tone: 'c-ok' },
+  'join.rejected': { label: 'Rejected join', icon: 'join', tone: 'c-bad' },
+  'join.reopened': { label: 'Reopened join', icon: 'join', tone: 'c-warn' },
   'sql.generated': { label: 'Generated SQL', icon: 'transform', tone: 'c-acc' },
   'samples.added': { label: 'Added sample files', icon: 'upload', tone: 'c-mute' },
   'checks.run': { label: 'Ran checks', icon: 'validate', tone: 'c-acc' },
@@ -56,7 +60,7 @@ const PAGE = 200;
               <td><span class="who"><span class="avatar sm" aria-hidden="true">{{ short(e.name) }}</span><span style="white-space: nowrap" [title]="e.username">{{ e.name }}</span></span></td>
               <td><span class="chip {{ look(e).tone }}"><app-icon [name]="look(e).icon" />{{ look(e).label }}</span></td>
               <td><span class="mono">{{ e.target }}</span>@if (e.mapping && (all() || !e.target)) { <span class="small muted" style="display: block">{{ e.mapping }}</span> }</td>
-              <td class="sql wide" [class.mono]="e.action === 'mapping.approved' || e.action === 'mapping.edited'">{{ e.detail }}</td></tr>
+              <td class="sql wide" [class.mono]="['mapping.approved', 'mapping.edited', 'join.approved', 'join.edited'].includes(e.action)">{{ e.detail }}</td></tr>
           }</tbody></table></div>
         @if (more()) { <div class="cardbody" style="padding-top: var(--s3)"><button type="button" class="btn" [disabled]="busy()" (click)="load(true)">Show older</button></div> }
       } @else if (busy()) {

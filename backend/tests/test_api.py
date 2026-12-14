@@ -88,7 +88,7 @@ def test_work_in_progress_survives_a_restart():
     for m in mappings:
         if m["status"] in {"review", "gap"}:
             m.update(status="approved", reviewer_decision="edit", expression="'X'", source_columns=["BRANCH_CD"])
-    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings}).json() == {"revision": 1}
+    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings}).json()["revision"] == 1
     mappings = client.get(f"/v1/mapping-jobs/{jid}").json()["review"]   # now signed
     _restart()
     job = client.get(f"/v1/mapping-jobs/{jid}").json()

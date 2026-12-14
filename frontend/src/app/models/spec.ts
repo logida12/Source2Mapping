@@ -15,6 +15,16 @@ export interface Mapping {
   reviewed_by?: string | null; reviewed_at?: string | null;
 }
 
+export interface SourceTable { name: string; alias: string; rows: number; why: string; }
+/** Two columns that must be equal, named as in source_profile. */
+export interface JoinKey { left: string; right: string; trim?: boolean; }
+export interface TableJoin {
+  table: string; alias: string; keys: JoinKey[]; kind: 'left' | 'inner'; latest_by: string | null; where: string | null;
+  confidence: number; status: Status; declared: boolean; match_pct: number | null; max_rows: number | null;
+  rationale: string; warnings: string[]; alternatives: { keys: JoinKey[]; score: number }[]; on: string;
+  reviewer_decision: string | null; reviewed_by?: string | null; reviewed_at?: string | null;
+}
+
 export interface TargetColumn { name: string; data_type: string; nullable: boolean; description: string; identity: boolean; }
 
 export interface ColumnProfile {
@@ -28,5 +38,7 @@ export interface Spec {
   dialect: string; threshold: number; model: string | null; rows_profiled: number;
   summary: { target_columns: number; recommended: number; review: number; gap: number; unused_source_columns: number };
   mappings: Mapping[]; target_columns: TargetColumn[]; unused_source_columns: string[];
+  /** Columns of the main table by name, and of joined tables as alias.COLUMN. */
   source_profile: Record<string, ColumnProfile>;
+  source_tables?: SourceTable[]; joins?: TableJoin[];
 }

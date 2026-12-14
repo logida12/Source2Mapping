@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
-from app.agent.inputs import File, InputError
+from app.agent.inputs import MAX_TABLES, File, InputError
 from app.agent.pipeline import JobFiles
 from app.models.api import JobSummary
 from app.services import auth, jobs, samples
@@ -9,6 +9,7 @@ from app.storage.store import store
 
 router = APIRouter()
 MAX_BYTES = 20 * 1024 * 1024
+MAX_ALL = 3 * MAX_BYTES
 
 
 async def _file(upload: UploadFile | None) -> File | None:
@@ -20,27 +21,40 @@ async def _file(upload: UploadFile | None) -> File | None:
     return File(upload.filename, data)
 
 
+async def _files(uploads: list[UploadFile] | None) -> list[File]:
+    if len(uploads or []) > MAX_TABLES:
+        raise HTTPException(400, f"Upload up to {MAX_TABLES} files.")
+    out = [f for u in uploads or [] if (f := await _file(u))]
+    if sum(len(f.data) for f in out) > MAX_ALL:
+        raise HTTPException(413, "The files are larger than 60 MB together.")
+    return out
+
+
 @router.post("")
 async def start_mapping_job(
     user: auth.Reviewer,
     target_schema: UploadFile,
     source_system: str | None = Form(None),
-    source_schema: UploadFile | None = None,
-    source_sample: UploadFile | None = None,
+    source_schema: list[UploadFile] | None = None,
+    source_sample: list[UploadFile] | None = None,
     source_connection: str | None = Form(None),
     source_table: str | None = Form(None),
     history: UploadFile | None = None,
     reference: UploadFile | None = None,
     reference_name: str | None = Form(None),
 ) -> dict:
-    """Start a job: target schema plus a source schema, sample rows, or both."""
+    """Start a job: target schema plus a source schema, sample rows, or both.
+
+    With several source tables (in one schema file or more), send one sample file per table. The agent joins them;
+    `source_table` names the main one, whose rows become the target rows.
+    """
     if source_connection and not (source_schema or source_sample):
         raise HTTPException(400, "Database connections are not set up yet. Upload the source schema as a file.")
     inputs = {k: v for k, v in {
         "target_schema": target_schema.filename,
         "source_system": source_system,
-        "source_schema": source_schema and source_schema.filename,
-        "source_sample": source_sample and source_sample.filename,
+        "source_schema": ", ".join(f.filename or "" for f in source_schema or []),
+        "source_sample": ", ".join(f.filename or "" for f in source_sample or []),
         "source_connection": source_connection,
         "source_table": source_table,
         "history": history and history.filename,
@@ -48,8 +62,8 @@ async def start_mapping_job(
         "reference_name": reference_name,
     }.items() if v}
     files = JobFiles(
-        target_schema=await _file(target_schema), source_schema=await _file(source_schema),
-        source_sample=await _file(source_sample), history=await _file(history),
+        target_schema=await _file(target_schema), source_schema=await _files(source_schema),
+        source_sample=await _files(source_sample), history=await _file(history),
         reference=await _file(reference), reference_name=reference_name,
         source_system=(source_system or "").strip() or None, source_table=source_table)
     try:
@@ -84,17 +98,17 @@ def delete_job(job_id: str, user: auth.Releaser) -> None:
 
 
 @router.post("/{job_id}/samples", status_code=204)
-async def add_samples(job_id: str, user: auth.Reviewer, source_sample: UploadFile | None = None,
+async def add_samples(job_id: str, user: auth.Reviewer, source_sample: list[UploadFile] | None = None,
                       reference: UploadFile | None = None) -> None:
     """Add sample rows or the lookup file again, for the test load. They are kept in memory only."""
     job = store.get_job(job_id)
     if not job or not job.spec:
         raise HTTPException(404, "Job not found")
-    rows, lookup = await _file(source_sample), await _file(reference)
+    rows, lookup = await _files(source_sample), await _file(reference)
     if not rows and not lookup:
         raise HTTPException(400, "Add sample rows or a lookup file.")
     try:
         await run_in_threadpool(samples.add, job_id, job.spec, rows, lookup)
     except InputError as e:
         raise HTTPException(400, str(e)) from e
-    store.log(user, "samples.added", job, detail=", ".join(f.name for f in (rows, lookup) if f))
+    store.log(user, "samples.added", job, detail=", ".join(f.name for f in (*rows, lookup) if f))

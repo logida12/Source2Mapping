@@ -46,6 +46,49 @@ class Mapping(BaseModel):
     reviewed_at: str | None = None
 
 
+class SourceTable(BaseModel):
+    name: str
+    alias: str  # src for the main table
+    rows: int = 0  # sample rows
+    why: str = ""  # why this is the main table
+
+
+class JoinKey(BaseModel):
+    """Two columns that must be equal, named as in source_profile. `right` is in the joined table."""
+    left: str
+    right: str
+    trim: bool = False  # set by the server when spaces keep the values apart
+
+
+class JoinOption(BaseModel):
+    keys: list[JoinKey]
+    score: int
+
+
+class TableJoin(BaseModel):
+    table: str
+    alias: str
+    keys: list[JoinKey] = []  # empty when the agent found none
+    kind: Literal["left", "inner"] = "left"  # keep every row, or only those with a match
+    latest_by: str | None = None  # when several rows match, use the one with the highest value here
+    where: str | None = None  # only join rows that pass this condition
+    confidence: int = Field(default=0, ge=0, le=100)
+    status: Status
+    declared: bool = False  # the schema has this foreign key
+    match_pct: float | None = None  # sample rows that find a match; None when not measured
+    max_rows: int | None = None  # most rows that share a key
+    rationale: str = ""
+    warnings: list[str] = []
+    alternatives: list[JoinOption] = []
+    on: str = ""  # the condition as SQL, for display and export
+    reviewer_decision: str | None = None
+    reviewed_by: str | None = None
+    reviewed_at: str | None = None
+
+    def choices(self) -> tuple:
+        return [(k.left, k.right) for k in self.keys], self.kind, self.latest_by, self.where
+
+
 class TargetColumn(BaseModel):
     name: str
     data_type: str
@@ -93,4 +136,12 @@ class Spec(BaseModel):
     mappings: list[Mapping]
     target_columns: list[TargetColumn]
     unused_source_columns: list[str] = []
-    source_profile: dict[str, ColumnProfile] = {}
+    source_profile: dict[str, ColumnProfile] = {}  # columns of joined tables are named alias.COLUMN
+    source_tables: list[SourceTable] = []  # main table first; empty in jobs made before joins existed
+    joins: list[TableJoin] = []
+
+    def tables(self) -> list[SourceTable]:
+        return self.source_tables or [SourceTable(name=self.source_table, alias="src", rows=self.rows_profiled)]
+
+    def aliases(self) -> set[str]:
+        return {t.alias for t in self.tables()}

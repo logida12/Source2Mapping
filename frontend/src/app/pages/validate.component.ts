@@ -32,14 +32,15 @@ import { ResultComponent } from '../shared/result.component';
             <div class="grow"><h2>{{ l.rows_loaded.toLocaleString() }} of {{ l.rows_read.toLocaleString() }} sample rows loaded</h2>
               <p class="small muted">Into a test copy of <code>{{ s.spec()!.target_table }}</code> in {{ l.duration_s }} s</p></div>
             <span class="mix" aria-hidden="true">@if (l.rows_loaded) { <i class="c-ok" [style.flex-grow]="l.rows_loaded"></i> }@if (l.rows_rejected) { <i class="c-bad" [style.flex-grow]="l.rows_rejected"></i> }</span>
+            @if (l.rows_filtered) { <span class="chip" title="Left out by a join that only keeps rows with a match">{{ l.rows_filtered.toLocaleString() }} left out</span> }
             @if (l.rows_rejected) { <span class="chip c-bad">{{ l.rows_rejected.toLocaleString() }} failed</span> }
           </section>
         } @else if (l.needs.length && s.canEdit()) {
           <form class="card pad stack" (submit)="add($event)">
             <div class="row"><span class="ti c-warn"><app-icon name="database" /></span><div><h2>Add files to test the load</h2>
-              <p class="small muted">Uploaded rows are only kept until the app restarts.</p></div></div>
+              <p class="small muted">{{ l.reason || 'Uploaded rows are only kept until the app restarts.' }}</p></div></div>
             <div class="two wideset">
-              @if (l.needs.includes('source_sample')) { <app-file-drop name="source_sample" label="Sample rows" accept=".csv" required /> }
+              @if (l.needs.includes('source_sample')) { <app-file-drop name="source_sample" label="Sample rows" accept=".csv" [multiple]="s.joins().length > 0" required /> }
               @if (l.needs.includes('reference')) { <app-file-drop name="reference" label="Lookup file" accept=".csv" required /> }
             </div>
             <div><button class="btn tonal"><app-icon name="play" />Test load</button></div>

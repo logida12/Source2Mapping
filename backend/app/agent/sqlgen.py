@@ -4,6 +4,7 @@ import re
 import sqlglot
 from sqlglot.errors import SqlglotError
 
+from app.agent.joins import join_sql, needed
 from app.models.spec import Spec
 
 DIALECTS = {"databricks", "snowflake", "postgres", "bigquery"}
@@ -26,6 +27,12 @@ def render_insert(spec: Spec, include_recommended: bool = True) -> str:
               if m.expression and m.status in statuses and m.rule_type != "generated"]
     cols = ",\n  ".join(m.target_column for m in usable)
     exprs = ",\n  ".join(f"{m.expression} AS {m.target_column}" for m in usable)
-    joins = "\n".join(dict.fromkeys(j for m in usable for j in m.joins))
+    tables = needed(spec.joins, usable)
+    for j in tables:
+        if j.status not in statuses or not j.keys:
+            raise ValueError(f"{j.table} was not joined, but some columns need it. Join it, or change those columns."
+                             if j.status == "rejected" else f"Decide how to join {j.table} first.")
+    # Tables first: a lookup can use a code from one of them.
+    joins = "\n".join(dict.fromkeys([*(join_sql(j, spec) for j in tables), *(j for m in usable for j in m.joins)]))
     return (f"INSERT INTO {spec.target_table} (\n  {cols}\n)\nSELECT\n  {exprs}\n"
             f"FROM {spec.source_table} src" + (f"\n{joins}" if joins else "") + ";\n")

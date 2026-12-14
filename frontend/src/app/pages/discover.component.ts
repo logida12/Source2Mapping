@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { aliasOf, columnOf } from '../core/sql';
 import { StudioStore } from '../core/studio.store';
 import { ColumnProfile } from '../models/spec';
 import { EmptyComponent } from '../shared/empty.component';
@@ -44,8 +45,9 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
                 <button type="button" [attr.aria-pressed]="mode() === 'db'" (click)="mode.set('db')">Database</button>
               </div></div>
             @if (mode() === 'files') {
-              <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" required />
-              <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="Recommended: lets the agent profile real values" />
+              <app-file-drop name="source_schema" label="Source schema" accept=".sql,.csv" hint="One or more tables, in one file or several" required multiple />
+              <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="One file per table. Lets the agent profile real values and test the joins" multiple />
+              <label class="field">Main table <input class="input" name="source_table" autocomplete="off" placeholder="Optional: the agent can choose" title="With several source tables: the one whose rows become the target rows"></label>
             } @else if (!s.conns().length) {
               <div class="banner c-acc"><app-icon name="info" /><span>No database connections are set up yet. Use files instead.</span></div>
             } @else {
@@ -80,6 +82,7 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
       </div>
       <div class="tiles">
         <div class="tile"><span class="ti"><app-icon name="rule" /></span><b>{{ spec.rows_profiled.toLocaleString() }}</b><span>Rows profiled</span></div>
+        @if (s.joins().length) { <button type="button" class="tile" title="See how they are joined" (click)="s.openJoinsView()"><span class="ti"><app-icon name="join" /></span><b>{{ s.tables().length }}</b><span>Source tables</span></button> }
         <button type="button" class="tile" [attr.aria-pressed]="side() === 'source' && !onlySensitive()" (click)="show('source')"><span class="ti"><app-icon name="database" /></span><b>{{ profile().length }}</b><span>Source columns</span></button>
         <button type="button" class="tile" [attr.aria-pressed]="side() === 'target'" (click)="show('target')"><span class="ti"><app-icon name="columns" /></span><b>{{ spec.target_columns.length }}</b><span>Target columns</span></button>
         <button type="button" class="tile c-pii" [attr.aria-pressed]="onlySensitive()" title="Show only sensitive columns" (click)="show('source', !onlySensitive())"><span class="ti"><app-icon name="shield" /></span><b>{{ sensitive() }}</b><span>Sensitive</span></button>
@@ -96,8 +99,10 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
               <thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col" title="Share of empty values">Empty</th>
                 <th scope="col" title="Share of distinct values">Distinct</th><th scope="col">Pattern</th><th scope="col">Class</th><th scope="col">Used</th></tr></thead>
               <tbody>@for (c of visible(); track c.name) {
+                @if (c.first; as t) { <tr class="tablerow"><th colspan="7" scope="colgroup"><span class="row"><app-icon name="database" /><b class="mono">{{ t.name }}</b>
+                  @if (t.alias === 'src') { <span class="chip c-acc">Main table</span> }<span class="muted num">{{ t.rows ? t.rows.toLocaleString() + ' sample rows' : 'No sample rows' }}</span></span></th></tr> }
                 <tr class="pick" [class.on]="opened() === c.name" (click)="toggle(c.name)">
-                  <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === c.name"><app-icon class="chev" name="chevron" />{{ c.name }}</button></td><td class="mono muted">{{ c.p.data_type }}</td>
+                  <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === c.name"><app-icon class="chev" name="chevron" />{{ column(c.name) }}</button></td><td class="mono muted">{{ c.p.data_type }}</td>
                   <td class="num">@if (c.p.rows_profiled) { {{ c.p.null_pct }}% } @else { <span class="muted" title="No sample rows">—</span> }</td>
                   <td>@if (c.p.rows_profiled) { <span class="conf c-acc"><span class="bar"><i [style.width.%]="c.p.distinct_pct"></i></span><b style="width: 36px">{{ c.p.distinct_pct }}</b></span> } @else { <span class="muted" title="No sample rows">—</span> }</td>
                   <td>@if (c.p.patterns.length) { <span class="chip sq" [title]="patterns(c.p)">{{ c.p.patterns[0].pattern }}</span> }</td>
@@ -138,7 +143,16 @@ export class DiscoverComponent {
   });
   readonly onlySensitive = signal(false);
   readonly opened = signal<string | null>(null);
-  readonly visible = computed(() => this.profile().filter(c => !this.onlySensitive() || c.p.pii_class));
+  readonly column = columnOf;
+  /** Columns to list. The first one of each table carries the table, when there are several. */
+  readonly visible = computed(() => {
+    const tables = new Map(this.s.tables().map(t => [t.alias, t])), seen = new Set<string>();
+    return this.profile().filter(c => !this.onlySensitive() || c.p.pii_class).map(c => {
+      const alias = aliasOf(c.name), first = tables.size > 1 && !seen.has(alias) ? tables.get(alias) : undefined;
+      seen.add(alias);
+      return { ...c, first };
+    });
+  });
   show(side: 'source' | 'target', sensitive = false): void { this.side.set(side); this.onlySensitive.set(sensitive); this.opened.set(null); }
   toggle(name: string): void { this.opened.set(this.opened() === name ? null : name); }
   readonly sensitive = computed(() => this.profile().filter(c => c.p.pii_class).length);

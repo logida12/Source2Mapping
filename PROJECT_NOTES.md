@@ -27,6 +27,8 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 3. On **Map**, approve the recommended rows and decide the rest. `RISK_CATEGORY` has no source column, so write a rule for it, for example `'LOW'`.
 4. Continue through **Transform**, **Validate** and **Deploy**.
 
+To try joins, use `samples/retail_orders/`: `source_schema.sql`, all four CSV files together as **Sample rows**, and `target_schema.sql`. On **Map > Joins**, change the join to `CRM.CUSTOMER_ADDRESS` to use the latest `UPDATED_DT`, because some customers have two addresses.
+
 ## What changed
 
 ### Docker
@@ -109,6 +111,17 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - No admin can sign in? `docker compose exec rainai python -m app.reset_password USERNAME`
 - Decisions made before this version have no name, because nobody was signed in.
 
+### Joins between source tables (14 December)
+- A job can read up to 12 source tables. Upload their `CREATE TABLE` statements in one file or several, and one sample file per table.
+- The agent picks the main table, whose rows become the target rows, unless you name it in **Main table**.
+- It finds the keys from foreign keys, column names and the sample values, and measures each join: how many rows find a match, and how many rows share a key.
+- **Map > Joins** shows each join to approve, change or reject. You can choose the keys, keep or leave out rows without a match, use only the latest row per key, and filter the joined table.
+- SQL is not written while a join it needs is marked Review or Gap. Joins marked Ready go in without a click, like Ready columns. Joins nobody uses are left out of the SQL.
+- **Validate** runs the joins on the sample rows. It reports rows without a match, rows left out, and which table makes rows repeat.
+- Columns of a joined table are written `customers.CITY`; columns of the main table are written `src.CUST_ID`.
+- Without sample rows a join cannot be measured, so it goes to review unless a foreign key declares it.
+- Limit: each table can be joined once, so a billing and a shipping address from the same table need a view or a second job.
+
 ## Where things are
 
 | What | Where |
@@ -119,6 +132,7 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 | UI state and API calls | `frontend/src/app/core/studio.store.ts` |
 | API routes | `backend/app/api/routes/` |
 | Mapping agent | `backend/app/agent/` |
+| Joins | `backend/app/agent/joins.py`, `frontend/src/app/pages/joins.component.ts` |
 | Test load (DuckDB) | `backend/app/services/testload.py` |
 | Login and roles | `backend/app/services/auth.py`, `frontend/src/app/core/auth.store.ts` |
 | Saved data (SQLite) | `backend/app/storage/store.py` |
@@ -126,7 +140,7 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 
 ## Not built yet
 
-- [ ] **Joins between source tables:** the agent maps one source table to one target table per job.
+- [ ] **Joining the same table twice**, for example billing and shipping addresses.
 - [ ] **Database connection:** deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
 - [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
 - [ ] **HTTPS:** needed before people on other computers use the app. Then set `RAINAI_COOKIE_SECURE=true`.

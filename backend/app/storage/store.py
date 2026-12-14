@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.agent.joins import needed, undecided
 from app.config import settings
 from app.models.accounts import Event, User
 from app.models.api import Job, JobSummary, LibraryEntry
@@ -65,14 +66,16 @@ class Store:
     # ----- Jobs -----
     def save_job(self, job: Job) -> None:
         now = datetime.now(UTC).isoformat(timespec="milliseconds")
-        mappings = job.review or job.spec.mappings
+        mappings, joins = job.review or job.spec.mappings, job.joins or job.spec.joins
         with self._open() as db:
             db.execute(
                 """INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (job_id) DO UPDATE SET updated_at = excluded.updated_at, total = excluded.total,
                      to_review = excluded.to_review, data = excluded.data""",
-                (job.job_id, now, now, job.spec.source_table, job.spec.target_table, len(mappings),
-                 sum(m.status in {"review", "gap"} for m in mappings), job.model_dump_json()))
+                (job.job_id, now, now, job.spec.source_table, job.spec.target_table,
+                 len(mappings) + len(needed(joins, mappings)),
+                 sum(m.status in {"review", "gap"} for m in mappings) + len(undecided(joins, mappings)),
+                 job.model_dump_json()))
 
     def get_job(self, job_id: str) -> Job | None:
         with self._open() as db:
@@ -82,6 +85,7 @@ class Store:
     def list_jobs(self, limit: int = 50) -> list[JobSummary]:
         with self._open() as db:
             rows = db.execute("""SELECT job_id, created_at, updated_at, source_table, target_table, total, to_review,
+                                   max(0, COALESCE(json_array_length(data, '$.spec.source_tables'), 0) - 1) AS joined,
                                    json_extract(data, '$.sql') IS NOT NULL AS generated,
                                    json_extract(data, '$.checks') IS NOT NULL AS checked
                                  FROM jobs ORDER BY updated_at DESC LIMIT ?""", (limit,)).fetchall()

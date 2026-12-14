@@ -38,10 +38,10 @@ const TESTS: Record<JobFilter, (j: JobSummary) => boolean> = {
             <thead><tr><th scope="col">Mapping</th><th scope="col">Progress</th><th scope="col">Next step</th><th scope="col">Changed</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
             <tbody>@for (j of rows(); track j.job_id) {
               <tr class="pick" [class.on]="s.job() === j.job_id" (click)="s.openJob(j.job_id)">
-                <td><button type="button" class="rowbtn flow">{{ j.source_table }}<app-icon class="muted" name="arrow" />{{ j.target_table }}</button>
+                <td><button type="button" class="rowbtn flow">{{ j.source_table }}@if (j.joined) { <span class="chip sq" title="Joined with {{ j.joined }} more {{ j.joined === 1 ? 'table' : 'tables' }}">+{{ j.joined }}</span> }<app-icon class="muted" name="arrow" />{{ j.target_table }}</button>
                   <span class="mono small muted" style="display: block">{{ j.job_id }}</span></td>
                 <td><span class="track" role="img" [attr.aria-label]="steps(j).text" [title]="steps(j).text">@for (x of steps(j).on; track $index) { <i [class.on]="x"></i> }</span>
-                  <span class="small muted num">{{ j.total - j.to_review }} of {{ j.total }} columns ready</span></td>
+                  <span class="small muted num">{{ j.total - j.to_review }} of {{ j.total }} ready</span></td>
                 <td>
                   @if (j.to_review) { <span class="chip c-warn"><app-icon name="warn" />Review {{ j.to_review }}</span> }
                   @else if (!j.generated) { <span class="chip c-acc"><app-icon name="transform" />Generate SQL</span> }

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.models.spec import Mapping, Spec
+from app.models.spec import Mapping, Spec, TableJoin
 
 Env = Literal["DEV", "TEST", "PROD"]
 
@@ -16,6 +16,7 @@ class LoadResult(BaseModel):
     rows_loaded: int = 0
     rows_rejected: int = 0
     rows_written: int = 0
+    rows_filtered: int = 0  # left out on purpose, by a join that only keeps rows with a match
     duration_s: float = 0
 
 
@@ -26,6 +27,7 @@ class Job(BaseModel):
     spec: Spec | None = None
     draft: Spec | None = None  # the agent's spec, before any review
     review: list[Mapping] | None = None  # the mappings as the reviewer last left them
+    joins: list[TableJoin] | None = None  # the joins as the reviewer last left them
     revision: int = 0  # goes up with each saved decision, so two reviewers cannot overwrite each other
     sql: str | None = None
     problems: list[str] = []
@@ -40,6 +42,7 @@ class JobSummary(BaseModel):
     updated_at: str
     source_table: str
     target_table: str
+    joined: int  # source tables joined to the main one
     total: int
     to_review: int
     generated: bool  # the load SQL is written and matches the review
@@ -50,6 +53,7 @@ class JobSummary(BaseModel):
 
 class SaveReviewRequest(BaseModel):
     mappings: list[Mapping]
+    joins: list[TableJoin] | None = None  # leave out to keep the joins as they are
     revision: int | None = None  # the revision these changes are based on
 
 

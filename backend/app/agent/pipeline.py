@@ -1,8 +1,9 @@
-"""Agent pipeline: read files -> profile -> match -> choose rules -> spec."""
-from dataclasses import dataclass, field
+"""Agent pipeline: read files -> join tables -> profile -> match -> choose rules -> spec."""
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from app.agent import inputs as read
+from app.agent import joins
 from app.agent.inputs import Column, File, InputError, PastMapping, Reference
 from app.agent.matcher import Match, assign, rank, table_weights
 from app.agent.profiler import profile_column
@@ -10,7 +11,7 @@ from app.agent.rules import Rule, choose_rule, literal, lookup_rule, quote, tran
 from app.agent.types import data_fit, family
 from app.agent.words import words
 from app.config import settings
-from app.models.spec import Alternative, ColumnProfile, Mapping, Spec, Summary, TargetColumn
+from app.models.spec import Alternative, ColumnProfile, Mapping, Spec, Summary, TableJoin, TargetColumn
 
 SURE = 99   # the agent never claims 100
 
@@ -18,75 +19,121 @@ SURE = 99   # the agent never claims 100
 @dataclass
 class JobFiles:
     target_schema: File
-    source_schema: File | None = None
-    source_sample: File | None = None
+    source_schema: File | list[File] | None = None   # one or more tables
+    source_sample: File | list[File] | None = None   # one file per table
     history: File | None = None
     reference: File | None = None
     reference_name: str | None = None
     source_system: str | None = None
-    source_table: str | None = None
+    source_table: str | None = None   # the main table, when there are several
     library: list[PastMapping] = field(default_factory=list)
+
+
+JOINED_ROWS = 20_000   # sample rows read per table when tables are joined, so that keys can meet
+
+
+def listed(files: File | list[File] | None) -> list[File]:
+    return files if isinstance(files, list) else [files] if files else []
+
+
+def _read_source(files: JobFiles, target: read.Table) -> tuple[joins.Plan, joins.Rows]:
+    """The source tables, how they are joined, and their sample rows."""
+    schemas, samples = listed(files.source_schema), listed(files.source_sample)
+    if not schemas and not samples:
+        raise InputError("Add a source schema or sample rows.")
+    if schemas:
+        tables = read.read_tables(schemas, "Source schema")
+    else:
+        one = files.source_table if len(samples) == 1 else None
+        tables = [read.Table(one or f.stem, [Column(h, "STRING") for h in read.read_sample(f, 1)]) for f in samples]
+    rows = read.match_samples(samples, tables, JOINED_ROWS if len(tables) > 1 else settings.profile_rows)
+    plan = joins.plan(tables, rows, target, files.source_table if len(tables) > 1 else None)
+    main = plan.tables[0].name
+    if main in rows:
+        rows[main] = {c: v[:settings.profile_rows] for c, v in rows[main].items()}
+    return plan, rows
 
 
 def run(files: JobFiles) -> Spec:
     target = read.read_table(files.target_schema, "Target schema")
-    sample = read.read_sample(files.source_sample, settings.profile_rows) if files.source_sample else {}
-    if files.source_schema:
-        source = read.read_table(files.source_schema, "Source schema", files.source_table)
-    elif sample:
-        source = read.Table(files.source_table or files.source_sample.stem, [Column(h, "STRING") for h in sample])
-    else:
-        raise InputError("Add a source schema or sample rows.")
+    plan, rows = _read_source(files, target)
+    source, several = plan.tables[0], len(plan.tables) > 1
+    sources = [replace(c, table="" if alias == joins.MAIN else alias, near=joins.short(t.name) if several else "")
+               for t, alias in zip(plan.tables, plan.aliases, strict=True) for c in t.columns]
     past = files.library + (read.read_history(files.history) if files.history else [])
     ref = read.read_reference(files.reference, files.reference_name) if files.reference else None
 
-    # Headers in the sample may differ in case from the schema.
-    by_name = {h.upper(): v for h, v in sample.items()}
-    if sample and not any(c.name.upper() in by_name for c in source.columns):
-        raise InputError(f"Sample file {files.source_sample.name} has none of the columns in {source.name}. "
-                         "Its first row must be the column names.")
-    raw = {c.name: by_name.get(c.name.upper(), []) for c in source.columns}
-    profiles = {c.name: profile_column(c.name, c.data_type, raw[c.name]) for c in source.columns}
+    table_of = {alias: t.name for alias, t in zip(plan.aliases, plan.tables, strict=True)}
+    raw = {c.key: rows.get(table_of[c.table or joins.MAIN], {}).get(c.name, [])[:settings.profile_rows]
+           for c in sources}
+    profiles = {c.key: profile_column(c.name, c.data_type, raw[c.key]) for c in sources}
     values = {name: [v for v in vs if v.strip()] for name, vs in raw.items()}
 
-    weights = table_weights([c.name for c in source.columns], [c.name for c in target.columns])
+    weights = table_weights([c.name for c in sources], [c.name for c in target.columns])
     open_targets = [t for t in target.columns if not t.identity]
-    ranked = {t.name: rank(t, source.columns, profiles, past, weights) for t in open_targets}
-    chosen = assign(ranked)
+    ranked = {t.name: rank(t, sources, profiles, past, weights) for t in open_targets}
+    chosen = assign(ranked, plan.same)
 
     system = files.source_system or ""
     guessed = "" if system or "." not in source.name else source.name.split(".")[-2]
-    columns = {c.name: c for c in source.columns}
+    columns = {c.key: c for c in sources}
+    joined = {j.alias: j for j in plan.joins}
     mappings = []
     for t in target.columns:
         match = chosen.get(t.name)
         if t.identity:
             m = _fixed(t, "generated", None, "Generated by the target (IDENTITY column); no source needed",
                        "Target DDL declares this column as IDENTITY")
+        elif match and _is_part(t, columns[match.source]) and (full := _full_name(t, sources, profiles)):
+            m = full
         elif match and not (_is_load_time(t) and match.name < .9):
             m = _mapped(t, match, ranked[t.name], columns[match.source], profiles[match.source],
-                        values[match.source], ref, {c.name: c.data_type for c in source.columns})
+                        values[match.source], ref, {c.key: c.data_type for c in sources})
+            _check_table(m, t, match, ranked[t.name], columns, joined, plan.same)
         else:
-            m = (_standard(t, system, guessed) or _full_name(t, source.columns, profiles)
+            m = (_standard(t, system, guessed) or _full_name(t, sources, profiles)
                  or _gap(t, ranked[t.name]))
         if m.expression:
             m.expression = translate(m.expression, settings.default_dialect)
         mappings.append(m)
 
     used = {c for m in mappings for c in m.source_columns}
-    unused = [c.name for c in source.columns if c.name not in used]
+    used |= {c for j in joins.needed(plan.joins, mappings) for k in j.keys for c in (k.left, k.right)}
+    unused = [c.key for c in sources if c.key not in used]
     count = {s: sum(m.status == s for m in mappings) for s in ("recommended", "review", "gap")}
-    return Spec(
+    spec = Spec(
         generated_at=f"{datetime.now(UTC):%Y-%m-%d %H:%M} UTC",
         source_table=source.name, target_table=target.name, dialect=settings.default_dialect,
         threshold=settings.confidence_threshold,
-        rows_profiled=max((p.rows_profiled for p in profiles.values()), default=0),
+        rows_profiled=max((profiles[c.key].rows_profiled for c in sources if not c.table), default=0),
         summary=Summary(target_columns=len(mappings), unused_source_columns=len(unused), **count),
         mappings=mappings,
         target_columns=[TargetColumn(name=c.name, data_type=c.data_type, nullable=c.nullable,
                                      description=c.description, identity=c.identity) for c in target.columns],
         unused_source_columns=unused, source_profile=profiles,
+        source_tables=joins.source_tables(plan, rows), joins=plan.joins,
     )
+    for j in spec.joins:
+        j.on = joins.condition(j, spec)
+    return spec
+
+
+def _check_table(m: Mapping, t: Column, best: Match, ranked: list[Match], columns: dict[str, Column],
+                 joined: dict[str, TableJoin], same: dict[str, str]) -> None:
+    """Questions that only come up with several tables: is it the right table, and does every row find one?"""
+    src = columns[best.source]
+    other = next((r for r in ranked if columns[r.source].table != src.table and r.viable
+                  and r.total >= best.total - .03 and r.name >= best.name - .02
+                  and same.get(r.source, r.source) != same.get(best.source, best.source)), None)
+    if other:
+        m.warnings.append(f"{other.source} matches just as well: check which table is meant")
+    j = joined.get(src.table)
+    if j:
+        m.rationale += f" It comes from {j.table}."
+        if not t.nullable and j.match_pct is not None and j.match_pct < 100:
+            m.warnings.append(f"Target is NOT NULL but {round(100 - j.match_pct, 1):g}% of rows have no match in {j.table}")
+    if m.warnings and m.status == "recommended":
+        m.status = "review"
 
 
 def _percent(score: float) -> int:
@@ -122,18 +169,24 @@ def _standard(t: Column, system: str, guessed: str) -> Mapping | None:
     return None
 
 
+def _is_part(t: Column, source: Column) -> bool:
+    """A first or last name suggested for a column that holds the whole name."""
+    return bool(({"FIRST", "LAST"} & set(words(source.name))) - set(words(t.name)))
+
+
 def _full_name(t: Column, sources: list[Column], profiles: dict[str, ColumnProfile]) -> Mapping | None:
     w = set(words(t.name))
     if family(t.data_type) != "string" or "NAME" not in w or not w & {"FULL", "CUSTOMER", "EMPLOYEE", "CONTACT"}:
         return None
-    first, last = (next((c.name for c in sources if {part, "NAME"} <= set(words(c.name))
-                         and profiles[c.name].pii_class != "PII"), None) for part in ("FIRST", "LAST"))
-    if not first or not last:
-        return None
-    return _fixed(t, "derived", f"CONCAT_WS(' ', TRIM(src.{quote(first)}), TRIM(src.{quote(last)}))",
-                  f"Join {first} and {last} with a space",
-                  f"No single source column holds the full name, but {first} and {last} do.", 85,
-                  sources=[first, last])
+    for table in dict.fromkeys(c.table for c in sources):
+        first, last = (next((c for c in sources if c.table == table and {part, "NAME"} <= set(words(c.name))
+                             and profiles[c.key].pii_class != "PII"), None) for part in ("FIRST", "LAST"))
+        if first and last:
+            a, b = (f"TRIM({c.table or 'src'}.{quote(c.name)})" for c in (first, last))
+            return _fixed(t, "derived", f"CONCAT_WS(' ', {a}, {b})", f"Join {first.key} and {last.key} with a space",
+                          f"No single source column holds the full name, but {first.key} and {last.key} do.", 85,
+                          sources=[first.key, last.key])
+    return None
 
 
 def _alternatives(others: list[Match], best: Match | None, t: Column, types: dict[str, str]) -> list[Alternative]:
@@ -157,18 +210,18 @@ def _mapped(t: Column, best: Match, ranked: list[Match], src: Column, profile: C
             values: list[str], ref: Reference | None, types: dict[str, str]) -> Mapping:
     masked = profile.pii_class == "PII"
     rule: Rule | None = None if masked or not ref else lookup_rule(src, profile, t, ref, values)
-    rule = rule or choose_rule(src.name, profile, t.data_type, values)
+    rule = rule or choose_rule(src.name, profile, t.data_type, values, src.table or "src")
     warnings = list(rule.warnings)
     if not t.nullable and profile.null_pct and rule.rule_type != "lookup":
         warnings.append(f"Target is NOT NULL but {profile.null_pct}% of source values are empty")
     confidence = _percent(best.total)
     ready = confidence >= settings.confidence_threshold and not warnings and not masked
     return Mapping(
-        target_column=t.name, target_type=t.data_type, source_columns=[src.name],
+        target_column=t.name, target_type=t.data_type, source_columns=[src.key],
         rule_type=rule.rule_type, expression=rule.expression, business_rule=rule.business_rule,
         confidence=confidence, status="recommended" if ready else "review",
         rationale=_why(t, best, src, profile, rule), evidence=best.evidence, warnings=warnings,
-        alternatives=_alternatives([m for m in ranked if m.source != src.name], best, t, types),
+        alternatives=_alternatives([m for m in ranked if m.source != src.key], best, t, types),
         signals=best.signals(), pii=masked, joins=rule.joins)
 
 

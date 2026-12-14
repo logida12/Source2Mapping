@@ -1,11 +1,11 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { ApiError, ApiService } from './api.service';
 import { AuthStore } from './auth.store';
-import { columnsIn, isBareColumn, masks, suggestSql, toCsv } from './sql';
-import { Mapping, Spec, Status } from '../models/spec';
+import { columnOf, columnsIn, isBareColumn, masks, neededJoins, suggestSql, toCsv } from './sql';
+import { Mapping, SourceTable, Spec, Status, TableJoin } from '../models/spec';
 
 export type Stage = 'jobs' | 'discover' | 'map' | 'transform' | 'validate' | 'deploy' | 'library' | 'history' | 'users' | 'api';
-export type MapView = 'table' | 'lineage' | 'document';
+export type MapView = 'joins' | 'table' | 'lineage' | 'document';
 export type MapFilter = 'all' | 'recommended' | 'review' | 'gap' | 'unused';
 export type Env = 'DEV' | 'TEST' | 'PROD';
 export type Res = 'Pass' | 'Warning' | 'Fail' | 'Info' | 'Skipped';
@@ -16,7 +16,7 @@ export interface Preview { columns: string[]; rows: Record<string, unknown>[]; }
 /** Result of loading the sample rows into a test table. `needs` lists files to add before it can run. */
 export interface TestLoad {
   tested: boolean; reason: string; needs: ('source_sample' | 'reference')[];
-  rows_read: number; rows_loaded: number; rows_rejected: number; rows_written: number; duration_s: number;
+  rows_read: number; rows_loaded: number; rows_rejected: number; rows_written: number; rows_filtered?: number; duration_s: number;
 }
 export interface Run {
   run_id: string; env: Env; target_table: string; started_at: string; duration_s: number; rows_written: number;
@@ -24,11 +24,11 @@ export interface Run {
 }
 export interface EnvInfo { name: Env; configured: boolean; needs_approver: boolean; }
 export interface JobSummary {
-  job_id: string; created_at: string; updated_at: string; source_table: string; target_table: string; total: number; to_review: number;
+  job_id: string; created_at: string; updated_at: string; source_table: string; target_table: string; joined: number; total: number; to_review: number;
   generated: boolean; checked: boolean; deployed: Env[]; simulated: boolean;
 }
 interface SavedJob {
-  job_id: string; spec: Spec; draft: Spec; review: Mapping[] | null; sql: string | null; problems: string[];
+  job_id: string; spec: Spec; draft: Spec; review: Mapping[] | null; joins: TableJoin[] | null; sql: string | null; problems: string[];
   checks: Check[] | null; load: TestLoad | null; runs: Run[]; revision: number;
 }
 export interface LibraryEntry { source_column: string; target_column: string; rule: string | null; project: string; }
@@ -42,7 +42,7 @@ export const ENVS: Env[] = ['DEV', 'TEST', 'PROD'];
 export const isOpen = (m: Mapping) => m.status === 'review' || m.status === 'gap';
 /** A gap has no SQL to approve; identity columns have none either but need none. */
 export const canApprove = (m: Mapping) => m.status !== 'gap' && (!!m.expression || m.rule_type === 'generated');
-export const isDecided = (m: Mapping) => m.status === 'approved' || m.status === 'rejected';
+export const isDecided = (m: { status: Status }) => m.status === 'approved' || m.status === 'rejected';
 const ORDER: Record<Status, number> = { gap: 0, review: 0, recommended: 1, approved: 2, rejected: 2 };
 const SORTS: Record<SortKey, (m: Mapping) => string | number> = {
   target: m => m.target_column, source: m => m.source_columns.join(', ') || '~', confidence: m => m.confidence,
@@ -100,6 +100,14 @@ export class StudioStore {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   readonly mappings = computed(() => this.spec()?.mappings ?? []);
+  /** Source tables, the main one first. */
+  readonly tables = computed<SourceTable[]>(() => {
+    const spec = this.spec();
+    return !spec ? [] : spec.source_tables?.length ? spec.source_tables : [{ name: spec.source_table, alias: 'src', rows: spec.rows_profiled, why: '' }];
+  });
+  readonly joins = computed(() => this.spec()?.joins ?? []);
+  readonly neededJoins = computed(() => neededJoins(this.joins(), this.mappings()));
+  readonly openJoins = computed(() => this.neededJoins().filter(j => j.status === 'review' || j.status === 'gap'));
   readonly current = computed(() => this.mappings().find(m => m.target_column === this.selected()) ?? null);
   /** Source columns no loaded mapping reads. Follows the reviewer's changes. */
   readonly unused = computed(() => {
@@ -107,13 +115,14 @@ export class StudioStore {
     if (!spec) return [];
     const names = Object.keys(spec.source_profile ?? {});
     if (!names.length) return spec.unused_source_columns;
-    const used = new Set(spec.mappings.filter(m => m.status !== 'rejected').flatMap(m => m.source_columns));
+    const used = new Set([...spec.mappings.filter(m => m.status !== 'rejected').flatMap(m => m.source_columns),
+      ...this.neededJoins().flatMap(j => j.keys.flatMap(k => [k.left, k.right]))]);
     return names.filter(n => !used.has(n));
   });
   readonly counts = computed(() => {
     const n = (s: Status) => this.mappings().filter(m => m.status === s).length;
-    const review = n('review'), gap = n('gap');
-    return { total: this.mappings().length, recommended: n('recommended'), review, gap, open: review + gap,
+    const review = n('review'), gap = n('gap'), joins = this.openJoins().length;
+    return { total: this.mappings().length, recommended: n('recommended'), review, gap, joins, open: review + gap + joins,
       decided: n('approved') + n('rejected'), unused: this.unused().length };
   });
   readonly rows = computed(() => {
@@ -145,7 +154,7 @@ export class StudioStore {
     const key = (e: LibraryEntry) => `${e.source_column}|${e.target_column}|${e.project}`;
     const saved = new Set(this.library().map(key));
     return spec.mappings.filter(m => m.status === 'approved' && m.source_columns.length)
-      .map<LibraryEntry>(m => ({ source_column: m.source_columns[0], target_column: m.target_column, rule: m.expression, project }))
+      .map<LibraryEntry>(m => ({ source_column: columnOf(m.source_columns[0]), target_column: m.target_column, rule: m.expression, project }))
       .filter(e => !saved.has(key(e)));
   });
 
@@ -234,7 +243,7 @@ export class StudioStore {
       const j = await this.api.get<SavedJob>(`/mapping-jobs/${id}`);
       this.load(j.draft, j.job_id);
       this.revision = j.revision;
-      this.spec.set({ ...j.draft, mappings: j.review ?? j.spec.mappings });
+      this.spec.set({ ...j.draft, mappings: j.review ?? j.spec.mappings, joins: j.joins ?? j.draft.joins });
       this.sql.set(j.sql); this.problems.set(j.problems); this.runs.set(j.runs);
       if (j.checks) this.showChecks(j.checks, j.load);
       this.go(stage);
@@ -279,7 +288,12 @@ export class StudioStore {
     this.view.set('table'); this.filter.set('all'); this.query.set('');
     this.go('map'); this.select(column);
   }
-  openNext(): void { const m = this.mappings().find(isOpen); if (m) this.openMapping(m.target_column); }
+  openJoinsView(): void { this.go('map'); this.select(null); this.view.set('joins'); }
+  /** Joins come first: a wrong one makes every column from that table wrong. */
+  openNext(): void {
+    if (this.openJoins().length) { this.openJoinsView(); return; }
+    const m = this.mappings().find(isOpen); if (m) this.openMapping(m.target_column);
+  }
 
   /** Suggest another source column. Nothing changes until the reviewer saves the SQL. */
   propose(column: string, source: string): void {
@@ -342,10 +356,39 @@ export class StudioStore {
     this.proposal.set(null);
     if (original) this.setMappings(this.mappings().map(x => x.target_column === m.target_column ? original : x));
   }
+  readonly readyJoins = computed(() => this.neededJoins().filter(j => j.status === 'recommended'));
   approveAll(): void {
-    const before = this.mappings(), n = this.counts().recommended;
+    const before = this.mappings(), n = this.counts().recommended, joins = this.joins(), ready = new Set(this.readyJoins());
     this.setMappings(before.map(m => m.status === 'recommended' ? { ...m, status: 'approved', reviewer_decision: 'approve' } : m));
-    this.notify(`${n} approved`, () => this.restore(before));
+    const text = `${n + ready.size} approved`;
+    this.notify(text, () => { this.restore(before); if (ready.size) this.putJoins(joins).catch(e => this.fail(e)); });
+    if (ready.size) this.putJoins(joins.map(j => ready.has(j) ? { ...j, status: 'approved' as const } : j)).catch(e => { if (!this.conflict(e)) this.fail(e); });
+  }
+
+  // ----- Joins -----
+  /** Save the joins, then show them as the server checked and measured them. */
+  private putJoins(joins: TableJoin[]): Promise<void> {
+    const job = this.job(), epoch = this.epoch;
+    const sent = this.saving.then(async () => {
+      if (!job || epoch !== this.epoch) return;
+      const r = await this.api.putJson<{ revision: number; joins: TableJoin[] }>(`/specs/${job}/review`, { mappings: this.mappings(), joins, revision: this.revision });
+      const spec = this.spec();
+      if (this.job() !== job || !spec) return;
+      this.revision = r.revision;
+      this.spec.set({ ...spec, joins: r.joins });
+      this.clearResults();
+    });
+    this.saving = sent.catch(() => { /* the caller shows it */ });
+    return sent;
+  }
+  /** Returns what is wrong with the change, or nothing when it is saved. */
+  async changeJoin(alias: string, patch: Partial<TableJoin>, text: string): Promise<string> {
+    const before = this.joins(), table = before.find(j => j.alias === alias)?.table;
+    try {
+      await this.putJoins(before.map(j => j.alias === alias ? { ...j, ...patch } : j));
+      this.notify(`${table} ${text}`);
+      return '';
+    } catch (e) { return this.conflict(e) ? '' : e instanceof Error ? e.message : 'Something went wrong'; }
   }
 
   /** Approve or reject several rows at once. Rows without SQL cannot be approved. */

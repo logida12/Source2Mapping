@@ -28,6 +28,7 @@ SCHEMA_HEADERS = {
     "schema": {"schema", "schema_name", "table_schema"},
 }
 NO = {"n", "no", "false", "0", "not null"}
+MAX_TABLES = 12
 YES = {"y", "yes", "true", "1", "x"}
 
 
@@ -63,12 +64,24 @@ class Column:
     nullable: bool = True
     description: str = ""
     identity: bool = False
+    table: str = ""   # alias of a joined table; empty for the main one
+    near: str = ""    # what a row of its table is, when there are several tables
+
+    @property
+    def key(self) -> str:
+        """How the spec names this column."""
+        return f"{self.table}.{self.name}" if self.table else self.name
 
 
 @dataclass
 class Table:
     name: str
     columns: list[Column] = field(default_factory=list)
+    primary: list[str] = field(default_factory=list)
+    foreign: list[tuple[list[str], str, list[str]]] = field(default_factory=list)   # columns, table, its columns
+
+    def find(self, name: str) -> Column | None:
+        return next((c for c in self.columns if c.name.upper() == name.upper()), None)
 
 
 @dataclass
@@ -88,23 +101,36 @@ class Reference:
     codes: set[str]
 
 
-def read_table(file: File, label: str, wanted: str | None = None) -> Table:
-    """Read one table. `wanted` picks a table by name when the file has several."""
+def read_tables(files: list[File], label: str) -> list[Table]:
+    """Every table in the files."""
+    tables: list[Table] = []
+    for file in files:
+        for t in _tables_from_csv(file, label) if file.is_csv else _tables_from_ddl(file, label):
+            if any(t.name.upper() == x.name.upper() for x in tables):
+                raise InputError(f"{label} {file.name} has the table {t.name}, which was already given.")
+            _check_columns(t, file, label)
+            tables.append(t)
+    if len(tables) > MAX_TABLES:
+        raise InputError(f"There are {len(tables)} source tables. Upload up to {MAX_TABLES}.")
+    return tables
+
+
+def read_table(file: File, label: str) -> Table:
     tables = _tables_from_csv(file, label) if file.is_csv else _tables_from_ddl(file, label)
-    if wanted:
-        short = wanted.split(".")[-1].upper()
-        tables = [t for t in tables if t.name.split(".")[-1].upper() == short] or tables
     if len(tables) > 1:
         names = ", ".join(t.name for t in tables[:5])
         raise InputError(f"{label} {file.name} has {len(tables)} tables ({names}). "
                          "Upload one table at a time.")
-    table = tables[0]
+    _check_columns(tables[0], file, label)
+    return tables[0]
+
+
+def _check_columns(table: Table, file: File, label: str) -> None:
     seen: set[str] = set()
     for c in table.columns:
         if c.name.upper() in seen:
             raise InputError(f"{label} {file.name} lists the column {c.name} twice.")
         seen.add(c.name.upper())
-    return table
 
 
 def _tables_from_ddl(file: File, label: str) -> list[Table]:
@@ -125,11 +151,14 @@ def _table(create: exp.Create) -> Table | None:
     if create.kind != "TABLE" or not isinstance(schema, exp.Schema):
         return None
     keys = {i.name.upper() for pk in schema.expressions for i in _primary_key(pk)}
-    columns = []
+    columns, primary, foreign = [], [i.name for pk in schema.expressions for i in _primary_key(pk)], []
     for c in schema.expressions:
+        foreign += _foreign_key(c)
         if not isinstance(c, exp.ColumnDef):
             continue
         kinds = [k.kind for k in c.constraints]
+        if any(isinstance(k, exp.PrimaryKeyColumnConstraint) for k in kinds):
+            primary.append(c.name)
         kind = c.args.get("kind")
         data_type = kind.sql("databricks").upper() if kind else "STRING"
         required = c.name.upper() in keys or any(
@@ -142,7 +171,22 @@ def _table(create: exp.Create) -> Table | None:
             for k in kinds)
         columns.append(Column(c.name, data_type, not required, comment, identity))
     name = ".".join(p.name for p in schema.this.parts)
-    return Table(name, columns) if columns else None
+    return Table(name, columns, primary, foreign) if columns else None
+
+
+def _foreign_key(node: exp.Expression) -> list[tuple[list[str], str, list[str]]]:
+    """FOREIGN KEY (a) REFERENCES t (b), or a column's own REFERENCES t (b)."""
+    out = []
+    for ref in node.find_all(exp.Reference):
+        there = ref.this.this if isinstance(ref.this, exp.Schema) else ref.this
+        if not isinstance(there, exp.Table):
+            continue
+        columns = [i.name for i in ref.this.expressions] if isinstance(ref.this, exp.Schema) else []
+        key = ref.find_ancestor(exp.ForeignKey)
+        own = [i.name for i in key.expressions] if key else [node.name] if isinstance(node, exp.ColumnDef) else []
+        if own:
+            out.append((own, ".".join(p.name for p in there.parts), columns))
+    return out
 
 
 def _primary_key(node: exp.Expression) -> list[exp.Expression]:
@@ -221,6 +265,38 @@ def read_sample(file: File, limit: int) -> dict[str, list[str]]:
     head, rows = _rows(file, "Sample file")
     rows = rows[:limit]
     return {h: [r[i] if i < len(r) else "" for r in rows] for i, h in enumerate(head) if h}
+
+
+def match_samples(files: list[File], tables: list[Table], limit: int) -> dict[str, dict[str, list[str]]]:
+    """Give each sample file to the table whose columns it has. Values by table name and column name."""
+    read = []
+    for file in files:
+        sample = {h.upper(): v for h, v in read_sample(file, limit).items()}
+        fits = sorted(((sum(c.name.upper() in sample for c in t.columns) / max(len(sample), 1)
+                        + .3 * (_plain(t.name) in _plain(file.stem) or _plain(file.stem) in _plain(t.name)), n)
+                       for n, t in enumerate(tables) if any(c.name.upper() in sample for c in t.columns)),
+                      key=lambda f: -f[0])
+        if not fits:
+            where = tables[0].name if len(tables) == 1 else "any source table"
+            raise InputError(f"Sample file {file.name} has none of the columns in {where}. "
+                             "Its first row must be the column names.")
+        read.append((fits, file, sample))
+    out: dict[str, dict[str, list[str]]] = {}
+    names: dict[str, str] = {}
+    for fits, file, sample in sorted(read, key=lambda r: -r[0][0][0]):   # the surest file first
+        n = next((n for score, n in fits if tables[n].name not in out and score >= .5), None)
+        if n is None and tables[fits[0][1]].name in out:
+            table = tables[fits[0][1]].name
+            raise InputError(f"Sample files {names[table]} and {file.name} both look like rows of {table}. "
+                             "Upload one file per table.")
+        table = tables[fits[0][1] if n is None else n]
+        names[table.name] = file.name
+        out[table.name] = {c.name: sample[c.name.upper()] for c in table.columns if c.name.upper() in sample}
+    return out
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.split(".")[-1]).upper()
 
 
 def read_history(file: File) -> list[PastMapping]:

@@ -13,13 +13,13 @@ rainai/
 │   │   ├── main.py         app factory, mounts /v1 and serves the UI
 │   │   ├── config.py       settings (env vars, RAINAI_*)
 │   │   ├── api/routes/     one module per /v1 resource
-│   │   ├── agent/          profiling, matching, rules, SQL generation
+│   │   ├── agent/          profiling, joins, matching, rules, SQL generation
 │   │   ├── models/         Pydantic models (spec schema, jobs, deployments)
 │   │   ├── services/       job orchestration, validation, deployment
 │   │   └── storage/        job / spec / library persistence
 │   └── tests/
 ├── frontend/           Angular app (stages: discover → map → transform → validate → deploy)
-├── samples/            sample inputs and a reference spec (CRM.CUSTOMER_MASTER → DW.DIM_CUSTOMER)
+├── samples/            sample inputs: one table (crm_customer, erp_orders) and four joined tables (retail_orders)
 ├── docs/               architecture, API and spec schema
 └── reference-build/    the earlier prebuilt UI, kept for reference
 ```

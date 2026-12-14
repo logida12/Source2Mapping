@@ -23,6 +23,7 @@ def run_validation(job: Job, user: User) -> dict:
         preview = result.preview
         job.load = LoadResult(tested=True, rows_read=result.rows_read, rows_loaded=result.rows_loaded,
                               rows_rejected=result.rows_rejected, rows_written=result.rows_written,
+                              rows_filtered=result.rows_filtered,
                               duration_s=result.duration_s)
     except testload.CannotTest as e:
         job.load = LoadResult(tested=False, reason=str(e), needs=e.needs)

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { columnsIn, masks, sqlError } from '../core/sql';
+import { columnsIn, masks, mentions, ref, sqlError } from '../core/sql';
 import { StudioStore, isDecided } from '../core/studio.store';
 import { initials } from './account-menu.component';
 import { CodeComponent } from './code.component';
@@ -7,7 +7,7 @@ import { ConfidenceComponent, scoreTone } from './confidence.component';
 import { IconComponent } from './icon.component';
 import { ProfileComponent } from './profile.component';
 import { RuleComponent } from './rule.component';
-import { StatusComponent } from './status.component';
+import { StatusComponent, statusTone } from './status.component';
 
 /** Drawer for one mapping: rule, signals, and the agent's reasons on demand. */
 @Component({
@@ -63,7 +63,7 @@ import { StatusComponent } from './status.component';
         }
         @if (exposed(); as c) {
           <div class="banner c-pii"><app-icon name="shield" /><span class="grow"><b class="mono">{{ c }}</b> is sensitive. Validate fails unless it is masked.</span>
-            <button type="button" class="btn sm" (click)="draft.set('SHA2(src.' + c + ', 256)')">Mask</button></div>
+            <button type="button" class="btn sm" (click)="draft.set('SHA2(' + ref(c) + ', 256)')">Mask</button></div>
         }
 
         <section>
@@ -72,6 +72,8 @@ import { StatusComponent } from './status.component';
             {{ m.target_column }} <span class="muted small">{{ m.target_type }}</span>
           </div>
           <p class="muted small">{{ m.business_rule }}</p>
+          @for (j of tables(); track j.alias) {
+            <button type="button" class="chip sq" title="See the join" (click)="s.openJoinsView()"><app-icon name="join" />{{ j.table }}<i class="dot {{ statusTone(j.status) }}"></i></button> }
         </section>
 
         @if (editing()) {
@@ -88,7 +90,7 @@ import { StatusComponent } from './status.component';
             @if (columns().length) {
               <h3>Insert a column</h3>
               <div class="row wrap picks">@for (c of columns(); track c) {
-                <button type="button" class="chip sq" [class.c-acc]="reads().includes(c)" (click)="insert('src.' + c)">{{ c }}</button> }</div>
+                <button type="button" class="chip sq" [class.c-acc]="reads().includes(c)" (click)="insert(ref(c))">{{ c }}</button> }</div>
             }
           </section>
         } @else if (rejecting()) {
@@ -155,6 +157,10 @@ export class MappingDetailComponent {
   readonly draft = signal('');
   readonly reason = signal('');
   readonly tone = scoreTone;
+  readonly statusTone = statusTone;
+  readonly ref = ref;
+  /** Joined tables this column reads. */
+  readonly tables = computed(() => this.s.joins().filter(j => mentions(this.s.current()?.expression ?? '', j.alias)));
   readonly short = initials;
   when(iso: string): string { return new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
 

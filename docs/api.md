@@ -35,7 +35,13 @@ Multipart fields for `POST /v1/mapping-jobs`: `target_schema` (required),
 `source_connection` + `source_table` (database, not available yet: returns 400), plus optional `history`,
 `reference`, `reference_name`.
 
+`source_schema` and `source_sample` can be repeated, for up to 12 source tables with one sample file each.
+With files, `source_table` names the main table; leave it out to let the agent choose.
+The same goes for `source_sample` in `POST …/samples`.
+
 `PUT …/review` and `POST …/reviews` accept the `revision` your changes are based on, and answer 409
-if someone else changed the job since. `PUT` returns the new revision.
+if someone else changed the job since. `PUT` also takes `joins`, and returns the new `revision` and `joins`.
+The server checks and measures changed joins itself, so only `keys`, `kind`, `latest_by`, `where` and `status` are read.
+`POST …/reviews` answers 400 while a join the SQL needs has status `review` or `gap`.
 
 Interactive docs: http://127.0.0.1:8000/docs

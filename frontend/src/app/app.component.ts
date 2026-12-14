@@ -68,7 +68,7 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
         <div class="crumbs">
           @if (s.spec(); as x) {
             <button type="button" class="crumb" (click)="s.go('jobs')">Jobs</button><app-icon class="muted" name="next" />
-            <button type="button" class="crumb flow mono" [title]="x.source_table + ' to ' + x.target_table" (click)="s.go('discover')"><span>{{ x.source_table }}</span><app-icon name="arrow" /><span>{{ x.target_table }}</span></button>
+            <button type="button" class="crumb flow mono" [title]="x.source_table + ' to ' + x.target_table" (click)="s.go('discover')"><span>{{ x.source_table }}{{ s.joins().length ? ' +' + s.joins().length : '' }}</span><app-icon name="arrow" /><span>{{ x.target_table }}</span></button>
             @if (s.job()) { <span class="id mono muted">{{ s.job() }}</span> }
           } @else { <span class="muted">No job open</span> }
         </div>

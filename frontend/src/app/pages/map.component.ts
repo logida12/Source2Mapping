@@ -8,6 +8,7 @@ import { MappingDetailComponent } from '../shared/mapping-detail.component';
 import { RuleComponent } from '../shared/rule.component';
 import { StatusComponent } from '../shared/status.component';
 import { ViewToggleComponent } from '../shared/view-toggle.component';
+import { JoinsComponent } from './joins.component';
 import { LineageComponent } from './lineage.component';
 import { StmDocumentComponent } from './stm-document.component';
 
@@ -17,7 +18,7 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
 @Component({
   selector: 'app-map',
   imports: [ConfidenceComponent, EmptyComponent, IconComponent, MappingDetailComponent, RuleComponent, StatusComponent,
-    ViewToggleComponent, LineageComponent, StmDocumentComponent],
+    ViewToggleComponent, JoinsComponent, LineageComponent, StmDocumentComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
   <div class="page">
@@ -25,9 +26,9 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
       @if (s.spec()) {
         <button type="button" class="btn quiet" title="Download the mapping as CSV" (click)="s.exportCsv()"><app-icon name="download" />Export</button>
         @if (s.counts().recommended && s.canEdit()) {
-          <button type="button" class="btn primary" title="Approve every recommended mapping" (click)="s.approveAll()"><app-icon name="check" />Approve all {{ s.counts().recommended }}</button>
+          <button type="button" class="btn primary" title="Approve every recommended mapping" (click)="s.approveAll()"><app-icon name="check" />Approve all {{ s.counts().recommended + s.readyJoins().length }}</button>
         } @else if (s.counts().open && s.canEdit()) {
-          <button type="button" class="btn primary" title="Open the next mapping that needs you" (click)="next()">Next open<app-icon name="arrow" /></button>
+          <button type="button" class="btn primary" title="Open the next one that needs you" (click)="next()">Next open<app-icon name="arrow" /></button>
         } @else {
           <button type="button" class="btn primary" (click)="s.go('transform')">Transform<app-icon name="arrow" /></button>
         }
@@ -49,6 +50,10 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
         <span class="num">{{ s.counts().decided }} / {{ s.counts().total }} decided</span>
       </div>
 
+      @if (s.counts().joins && s.view() !== 'joins') {
+        <div class="banner c-warn alert"><app-icon name="join" /><span class="grow">{{ s.counts().joins === 1 ? s.openJoins()[0].table + ' needs its join checked' : s.counts().joins + ' joins need checking' }}</span>
+          <button type="button" class="btn sm" (click)="s.openJoinsView()">Check {{ s.counts().joins === 1 ? 'it' : 'them' }}</button></div>
+      }
       <div class="split" [class.open]="s.current()">
         <section class="card clip">
           <div class="cardhead"><app-view-toggle /><span class="grow"></span>
@@ -63,7 +68,8 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
               <button type="button" class="btn danger sm" (click)="bulk(false)">Reject</button>
               <button type="button" class="btn quiet sm" (click)="checked.set(none)">Clear</button></div>
           }
-          @if (s.view() === 'lineage') { <app-lineage /> }
+          @if (s.view() === 'joins') { <app-joins /> }
+          @else if (s.view() === 'lineage') { <app-lineage /> }
           @else if (s.view() === 'document') { <app-stm-document /> }
           @else if (s.filter() === 'unused') {
             @if (unused().length) {
@@ -168,5 +174,5 @@ export class MapComponent {
     this.s.filter.set(next);
   }
   showAll(): void { this.s.view.set('table'); this.s.filter.set('all'); this.s.query.set(''); }
-  next(): void { this.showAll(); this.s.select(this.s.mappings().find(isOpen)?.target_column ?? null); }
+  next(): void { this.s.openNext(); }
 }

@@ -2,12 +2,19 @@
 
 ```
 Angular UI ──/v1──▶ FastAPI ──▶ Agent pipeline ──▶ Spec (JSON)
-                         │         profile → match → rules → score
+                         │         profile → join → match → rules → score
                          ├──▶ Review (human)  ──▶ SQL generator (per dialect)
                          ├──▶ Validation run (test load + reconcile)
                          └──▶ Deployment (DEV / TEST / PROD, needs passing checks)
 Knowledge Library: approved mappings, fed back as "history" evidence.
 ```
+
+## Joins
+
+`agent/joins.py` picks the main table, then links the others to it, directly or through another table. Evidence is
+a declared foreign key, similar column names, and how many sample values match. A join is `recommended` only when
+the evidence is strong and each key has one row; anything else goes to `review`. A reviewer's change is
+measured again on the server.
 
 ## Confidence
 

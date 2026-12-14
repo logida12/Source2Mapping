@@ -39,7 +39,8 @@ def get_spec(job_id: str) -> Spec:
 def save_review(job_id: str, req: SaveReviewRequest, user: auth.Reviewer) -> dict:
     """Save the reviewer's work so far, without generating SQL."""
     with _errors():
-        return {"revision": jobs.save_review(job_id, req.mappings, req.revision, user).revision}
+        job = jobs.save_review(job_id, req.mappings, req.revision, user, req.joins)
+    return {"revision": job.revision, "joins": job.joins or job.draft.joins}
 
 
 @router.post("/{job_id}/reviews")

@@ -46,8 +46,8 @@ import { IconComponent } from '../shared/icon.component';
           <app-code [code]="code()" [mark]="mark()" /></div>
       </section>
     } @else if (s.counts().open) {
-      <div class="card"><app-empty icon="warn" [heading]="s.counts().open + ' to review'" text="Decide these mappings first.">
-        <button type="button" class="btn primary" (click)="s.go('map')">Review</button></app-empty></div>
+      <div class="card"><app-empty icon="warn" [heading]="s.counts().open + ' to review'" text="Decide these first.">
+        <button type="button" class="btn primary" (click)="s.openNext()">Review</button></app-empty></div>
     } @else {
       <div class="card"><app-empty icon="transform" heading="Ready to generate" [text]="s.canEdit() ? 'Turn the approved mappings into load SQL.' : 'A reviewer can generate the SQL now.'">
         @if (s.canEdit()) { <button type="button" class="btn primary" (click)="s.generate()">Generate</button> }</app-empty></div>

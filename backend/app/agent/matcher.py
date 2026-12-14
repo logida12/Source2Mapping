@@ -90,24 +90,40 @@ def rank(target: Column, sources: list[Column], profiles: dict[str, ColumnProfil
     """Every source column scored against one target column, best first."""
     out = []
     for s in sources:
-        p = profiles[s.name]
+        p = profiles[s.key]
         meaning = (meaning_score(s.description, target.description, weights)
                    if s.description and target.description else None)
         history, evidence = history_score(s.name, target.name, past)
-        out.append(Match(s.name, name_score(s.name, target.name, weights), meaning,
+        out.append(Match(s.key, _name(s, target, weights), meaning,
                          _fit(s, target, p), history, evidence))
     return sorted(out, key=lambda m: (-m.total, -m.name))
 
 
-def assign(ranked: dict[str, list[Match]]) -> dict[str, Match | None]:
+def _name(source: Column, target: Column, weights: Weights) -> float:
+    """With several tables, the table helps: CUSTOMERS.CITY can be CUSTOMER_CITY."""
+    plain = name_score(source.name, target.name, weights)
+    if not source.near or plain < .3:
+        return plain
+    return max(plain, name_score(f"{source.near}_{source.name}", target.name, weights))
+
+
+def assign(ranked: dict[str, list[Match]], same: dict[str, str] | None = None) -> dict[str, Match | None]:
     """Give each target its best source. A source already taken by a better match needs a strong
-    score to be used twice, so one column does not fill every loosely similar target."""
+    score to be used twice, so one column does not fill every loosely similar target.
+    `same` names the columns that are equal because the tables are joined on them."""
+    same = same or {}
     pairs = sorted(((m.total, m.name, t, m) for t, ms in ranked.items() for m in ms if m.viable),
                    key=lambda x: (-x[0], -x[1]))
     chosen: dict[str, Match | None] = dict.fromkeys(ranked)
     taken: dict[str, float] = {}
     for score, _, target, match in pairs:
-        if chosen[target] is None and (match.source not in taken or score >= .85):
+        column = same.get(match.source, match.source)
+        if chosen[target] is None and (column not in taken or score >= .85):
             chosen[target] = match
-            taken.setdefault(match.source, score)
+            taken.setdefault(column, score)
+    for target, match in chosen.items():
+        # Read a join key before the join, so it is kept when the other table has no match.
+        first = next((m for m in ranked[target] if match and m.source == same.get(match.source)), None)
+        if first and first.viable and first.total >= match.total - .15:
+            chosen[target] = first
     return chosen
