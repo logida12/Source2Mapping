@@ -60,8 +60,8 @@ Settings come from `.env` (copy `.env.example`). Data lives in the
 
 ### Signing in
 
-The first visit asks you to create the admin account; there is no default password.
-That admin adds everyone else on the **Users** page. If no admin can sign in:
+The app always opens on the sign-in page. While there are no accounts, that page has a
+button to create the admin account; there is no default password. That admin adds everyone else on the **Users** page. If no admin can sign in:
 
 ```bash
 docker compose exec rainai python -m app.reset_password USERNAME

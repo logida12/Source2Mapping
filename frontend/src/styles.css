@@ -490,6 +490,7 @@ main.signin { display: flex; flex-direction: column; justify-content: space-betw
 .signin .input { min-height: 44px; }
 .signin .pw .btn { top: 6px; }
 .btn.big { min-height: 46px; }
+.first { display: flex; flex-direction: column; gap: var(--s2); padding-top: 20px; border-top: 1px solid var(--border); font-size: var(--fs-small); }
 @media (max-width: 860px) {
   .login { grid-template-columns: minmax(0, 1fr); }
   .pitch { display: none; }

@@ -17,15 +17,13 @@ def me(request: Request) -> dict:
     return {"user": user, "setup": not user and not store.list_users()}
 
 
-@router.post("/setup")
-def setup(req: SetupRequest, response: Response) -> User:
-    """Create the first admin."""
+@router.post("/setup", status_code=201)
+def setup(req: SetupRequest) -> User:
+    """Create the first admin, who then signs in like everyone else."""
     try:
         user = auth.setup(req.username, req.name, req.password)
     except auth.AuthError as e:
         raise HTTPException(400, str(e)) from e
-    auth.start_session(user, response)
-    store.signed_in(user.username)
     store.log(user, "user.added", target=user.username, detail="First admin")
     return user
 

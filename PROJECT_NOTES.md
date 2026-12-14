@@ -97,7 +97,8 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - Fixed: one bad date, such as `31/31/2025`, no longer flips the day and month order for the whole column.
 
 ### Login, roles and history (14 December)
-- The first visit asks you to create the admin account. There is no default password. Passwords need 12 characters.
+- Everyone signs in first, viewers too. The app always opens on the sign-in page.
+- While there are no accounts, that page has a button to create the admin account. There is no default password. Passwords need 12 characters.
 - **Users** (admins): add people, set their role, give a new temporary password, or remove access. People replace a temporary password when they sign in.
 - **Roles**, each including the ones before: **Viewer** sees everything; **Reviewer** starts jobs, decides mappings and runs checks; **Release manager** deploys and deletes jobs; **Admin** manages users. The server enforces them, not only the UI.
 - **History:** who approved, edited, rejected, reopened, generated, checked, deployed or deleted, and when. It can be searched and exported. It stays after a job is deleted, and nothing in the app can change it.

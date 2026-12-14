@@ -40,6 +40,7 @@ const y = (i: number) => 24 + i * 56;
         <form class="stack" (submit)="submit($event)">
           <div><h1>{{ text().title }}</h1>@if (text().sub) { <p class="muted">{{ text().sub }}</p> }</div>
           @if (auth.expired() && mode() === 'login' && !error()) { <div class="banner c-acc" role="status"><app-icon name="clock" />Your session ended. Sign in to carry on where you were.</div> }
+          @if (auth.created() && !error()) { <div class="banner c-ok" role="status"><app-icon name="check" />Account created. Sign in to continue.</div> }
           @if (error(); as e) { <div class="banner c-bad" role="alert"><app-icon name="gap" />{{ e }}</div> }
 
           @if (mode() === 'setup') {
@@ -55,7 +56,10 @@ const y = (i: number) => 24 + i * 56;
             <app-password-field name="again" label="Repeat the new password" fresh />
           }
           <button class="btn primary big" [disabled]="busy()">@if (busy()) { <span class="spin"></span> }{{ text().button }}</button>
-          @if (mode() === 'login') { <p class="small muted">Forgot your password? An admin can give you a new one.</p> }
+          @if (mode() === 'login' && !auth.setup()) { <p class="small muted">Forgot your password? An admin can give you a new one.</p> }
+          @if (mode() === 'login' && auth.setup()) {
+            <div class="first"><span class="muted">No accounts yet</span><button type="button" class="btn" (click)="create(true)">Create the admin account</button></div> }
+          @if (mode() === 'setup') { <button type="button" class="btn quiet" (click)="create(false)">Back to sign in</button> }
           @if (mode() === 'change') { <button type="button" class="btn quiet" (click)="auth.logout()">Sign out</button> }
         </form>
       }
@@ -72,6 +76,8 @@ export class LoginComponent {
   readonly error = signal('');
   readonly mode = computed(() => { const s = this.auth.state(); return s === 'setup' || s === 'change' ? s : 'login'; });
   readonly text = computed(() => TEXT[this.mode()]);
+
+  create(on: boolean): void { this.error.set(''); this.auth.creating.set(on); }
 
   async submit(e: Event): Promise<void> {
     e.preventDefault();

@@ -19,7 +19,11 @@ export const roleLabel = (role: Role) => ROLES.find(r => r.id === role)!.label;
 export class AuthStore {
   private readonly api = inject(ApiService);
   readonly user = signal<User | null>(null);
+  /** There are no accounts yet. */
   readonly setup = signal(false);
+  /** The form for the first account is open. The sign-in page always comes first. */
+  readonly creating = signal(false);
+  readonly created = signal(false);
   private readonly checked = signal(false);
   readonly unreachable = signal(false);
   /** The app has been shown, so signing in again must reload it. */
@@ -30,7 +34,7 @@ export class AuthStore {
     if (this.unreachable()) return 'offline';
     if (!this.checked()) return 'loading';
     const user = this.user();
-    if (!user || this.api.signedOut()) return this.setup() ? 'setup' : 'login';
+    if (!user || this.api.signedOut()) return this.setup() && this.creating() ? 'setup' : 'login';
     return user.must_change ? 'change' : 'in';
   });
   readonly expired = computed(() => this.api.signedOut());
@@ -54,8 +58,8 @@ export class AuthStore {
     this.enter(await this.api.postJson<User>('/auth/login', { username, password }));
   }
   async createAdmin(username: string, name: string, password: string): Promise<void> {
-    this.enter(await this.api.postJson<User>('/auth/setup', { username, name, password }));
-    this.setup.set(false);
+    await this.api.postJson<User>('/auth/setup', { username, name, password });
+    this.setup.set(false); this.creating.set(false); this.created.set(true);
   }
   async changePassword(current: string, next: string): Promise<void> {
     this.enter(await this.api.postJson<User>('/auth/password', { current, new: next }), false);
