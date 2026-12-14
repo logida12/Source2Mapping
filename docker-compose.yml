@@ -10,6 +10,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      RAINAI_DATA_DIR: /app/data   # wins over .env, so data always lands in the volume
     volumes:
       - rainai-data:/app/data
     restart: unless-stopped

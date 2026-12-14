@@ -251,13 +251,20 @@ def _tables_from_csv(file: File, label: str) -> list[Table]:
 
 
 def _type(text: str, label: str, file: File) -> str:
-    """Normalise a type from a CSV. It ends up inside SQL, so it must parse as a type."""
+    try:
+        return data_type(text)
+    except InputError as e:
+        raise InputError(f"{label} {file.name} has an {e}") from e
+
+
+def data_type(text: str) -> str:
+    """Normalise a type. It ends up inside SQL, so it must parse as a type."""
     for dialect in DDL_DIALECTS:
         try:
             return exp.DataType.build(text or "STRING", dialect=dialect).sql("databricks").upper()
         except (SqlglotError, ValueError):
             continue
-    raise InputError(f"{label} {file.name} has an unknown data type: {text[:40]!r}.")
+    raise InputError(f"unknown data type: {text[:40]!r}.")
 
 
 def read_sample(file: File, limit: int) -> dict[str, list[str]]:

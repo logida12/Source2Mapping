@@ -122,6 +122,20 @@ To try joins, use `samples/retail_orders/`: `source_schema.sql`, all four CSV fi
 - Without sample rows a join cannot be measured, so it goes to review unless a foreign key declares it.
 - Limit: each table can be joined once, so a billing and a shipping address from the same table need a view or a second job.
 
+### Databricks connection (14 December)
+- **Off until you set it up.** The steps are under "Connect Databricks" in `README.md`. Until then, files and simulated deployments work as before.
+- **New job > Database:** search and choose up to 12 source tables, and the target table from the DEV catalog. The agent reads their columns, keys and up to 1,000 sample rows, plus the rows of joined tables that belong to them.
+- Sample rows are kept in memory only. After a restart, **Validate** reads them again by itself.
+- **Deploy** loads DEV and TEST. The load fills a temporary table (`_rainai_run_…`), checks it, and only then writes to the target in one INSERT, which Delta applies completely or not at all.
+- The checks: every column exists, required columns are filled, values fit their type and length, joins do not repeat rows, and a declared primary key has no duplicates.
+- If the target already has rows, the app asks whether to add to them or replace them. Each run shows the `RESTORE TABLE` statement that undoes it.
+- TEST needs a DEV run of the same SQL. PROD stays off.
+- If contact is lost during the last step, the run says that the load may or may not have finished, so look at the table first.
+- Sign-in details are read from `.env` only. They are never saved, logged or shown.
+- People can only read the catalogs listed in `.env`. A hand-written rule cannot read other tables or call functions that reach outside, such as `secret()` or `ai_query()`.
+- **Tested against a stand-in server, not a real Databricks workspace.** Run `python -m app.check_databricks` first, then try a small table in DEV.
+- Limits: Delta or Iceberg tables in Unity Catalog, names with only letters, digits and underscores, and the target table must exist.
+
 ## Where things are
 
 | What | Where |
@@ -134,6 +148,7 @@ To try joins, use `samples/retail_orders/`: `source_schema.sql`, all four CSV fi
 | Mapping agent | `backend/app/agent/` |
 | Joins | `backend/app/agent/joins.py`, `frontend/src/app/pages/joins.component.ts` |
 | Test load (DuckDB) | `backend/app/services/testload.py` |
+| Databricks | `backend/app/services/databricks.py` (connection), `source.py` (reading), `deploy.py` (loading) |
 | Login and roles | `backend/app/services/auth.py`, `frontend/src/app/core/auth.store.ts` |
 | Saved data (SQLite) | `backend/app/storage/store.py` |
 | Docker setup | `Dockerfile`, `docker-compose.yml` |
@@ -141,7 +156,9 @@ To try joins, use `samples/retail_orders/`: `source_schema.sql`, all four CSV fi
 ## Not built yet
 
 - [ ] **Joining the same table twice**, for example billing and shipping addresses.
-- [ ] **Database connection:** deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
+- [ ] **PROD deployments,** with a second person to approve them.
+- [ ] **Scheduled loads:** a deployment runs once, when someone clicks Deploy.
+- [ ] **Other databases** than Databricks.
 - [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
 - [ ] **HTTPS:** needed before people on other computers use the app. Then set `RAINAI_COOKIE_SECURE=true`.
 - [ ] **Company sign-in (SSO):** accounts are the app's own.

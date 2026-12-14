@@ -3,8 +3,9 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.agent.inputs import MAX_TABLES, File, InputError
 from app.agent.pipeline import JobFiles
-from app.models.api import JobSummary
-from app.services import auth, jobs, samples
+from app.models.accounts import User
+from app.models.api import Job, JobSummary
+from app.services import auth, databricks, jobs, samples, source
 from app.storage.store import store
 
 router = APIRouter()
@@ -33,12 +34,14 @@ async def _files(uploads: list[UploadFile] | None) -> list[File]:
 @router.post("")
 async def start_mapping_job(
     user: auth.Reviewer,
-    target_schema: UploadFile,
+    target_schema: UploadFile | None = None,
+    target_table: str | None = Form(None),
     source_system: str | None = Form(None),
     source_schema: list[UploadFile] | None = None,
     source_sample: list[UploadFile] | None = None,
     source_connection: str | None = Form(None),
     source_table: str | None = Form(None),
+    source_tables: list[str] | None = Form(None),  # noqa: B008
     history: UploadFile | None = None,
     reference: UploadFile | None = None,
     reference_name: str | None = Form(None),
@@ -47,16 +50,24 @@ async def start_mapping_job(
 
     With several source tables (in one schema file or more), send one sample file per table. The agent joins them;
     `source_table` names the main one, whose rows become the target rows.
+
+    With `source_connection`, the tables in `source_tables` (catalog.schema.table) are read from the database instead.
+    `target_table` (schema.table) reads the target from the DEV catalog.
     """
-    if source_connection and not (source_schema or source_sample):
-        raise HTTPException(400, "Database connections are not set up yet. Upload the source schema as a file.")
+    if not target_schema and not target_table:
+        raise HTTPException(400, "Add a target schema, or choose a target table.")
+    if source_connection not in {None, "", databricks.NAME}:
+        raise HTTPException(400, "There is no such connection.")
+    tables = [t for t in [*(source_tables or []), *([source_table] if source_table and not source_tables else [])] if t]
     inputs = {k: v for k, v in {
-        "target_schema": target_schema.filename,
+        "target_schema": target_schema and target_schema.filename,
+        "target_table": target_table,
         "source_system": source_system,
         "source_schema": ", ".join(f.filename or "" for f in source_schema or []),
         "source_sample": ", ".join(f.filename or "" for f in source_sample or []),
         "source_connection": source_connection,
         "source_table": source_table,
+        "source_tables": ", ".join(tables) if source_connection else None,
         "history": history and history.filename,
         "reference": reference and reference.filename,
         "reference_name": reference_name,
@@ -66,11 +77,22 @@ async def start_mapping_job(
         source_sample=await _files(source_sample), history=await _file(history),
         reference=await _file(reference), reference_name=reference_name,
         source_system=(source_system or "").strip() or None, source_table=source_table)
+    read = (tables if source_connection else [], None if target_schema else target_table)
     try:
-        job = await run_in_threadpool(jobs.start_job, inputs, files, user)
-    except InputError as e:
+        job = await run_in_threadpool(_start, inputs, files, user, *read)
+    except (InputError, databricks.DatabaseError) as e:
         raise HTTPException(400, str(e)) from e
     return {"job_id": job.job_id, "status": job.status, "inputs": inputs, "spec": job.spec}
+
+
+def _start(inputs: dict, files: JobFiles, user: User, tables: list[str], target: str | None) -> Job:
+    if tables or target or inputs.get("source_connection"):
+        with databricks.Databricks() as db:
+            if target:
+                files.target_schema = source.target_table(db, target)
+            if inputs.get("source_connection"):
+                source.add_sources(db, files, tables)
+    return jobs.start_job(inputs, files, user)
 
 
 @router.get("")

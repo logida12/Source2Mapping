@@ -67,6 +67,34 @@ button to create the admin account; there is no default password. That admin add
 docker compose exec rainai python -m app.reset_password USERNAME
 ```
 
+### Connect Databricks
+
+Needs Unity Catalog and a SQL warehouse. Without it, the app works with files and deployments are simulated.
+
+1. In Databricks, create a service principal with an OAuth secret, and let it use the warehouse (*Can use*).
+   A personal access token also works, but then the app can do everything that person can.
+2. Give it only what it needs. `main`, `dev` and `test` are examples:
+
+   ```sql
+   GRANT USE CATALOG, USE SCHEMA, SELECT ON CATALOG main TO `<application-id>`;
+   GRANT USE CATALOG ON CATALOG dev TO `<application-id>`;
+   GRANT USE SCHEMA, SELECT, MODIFY, CREATE TABLE ON SCHEMA dev.dw TO `<application-id>`;
+   -- the same two for test
+   ```
+3. Copy `.env.example` to `.env` and fill in the `RAINAI_DATABRICKS_` lines. The host and the warehouse ID are on
+   the warehouse's **Connection details** tab. `.env` is not committed and not copied into the image.
+4. Restart and check. The second command also creates, loads and drops a small table in each catalog:
+
+   ```bash
+   docker compose up -d
+   docker compose exec rainai python -m app.check_databricks
+   docker compose exec rainai python -m app.check_databricks --write dw
+   ```
+
+Then **New job > Database** lists the tables, and **Deploy** loads DEV and TEST. The target tables must exist.
+
+### HTTPS
+
 Before opening the app to other computers, put it behind HTTPS, set
 `RAINAI_COOKIE_SECURE=true`, and have the proxy pass the original `Host` header on.
 

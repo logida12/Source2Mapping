@@ -33,15 +33,20 @@ def _split(key: str, spec: Spec) -> tuple[str, str]:
     return split(key, spec.aliases())
 
 
-def add(job_id: str, spec: Spec, rows: list[File], lookup: File | None) -> None:
-    """Hold the files for a job, one per source table. What is left out keeps the rows already held."""
+def add(job_id: str, spec: Spec, rows: list[File] | dict[str, dict[str, list[str]]],
+        lookup: File | None) -> None:
+    """Hold the rows for a job: one file per source table, or values by table and column.
+
+    What is left out keeps the rows already held.
+    """
     old = get(job_id) or Sample()
     new = Sample(old.columns, old.lookup)
     if rows:
         named = [(c, *_split(c, spec)) for c in spec.source_profile]
         tables = {t.alias: Table(t.name, [Column(name, "") for _, alias, name in named if alias == t.alias])
                   for t in spec.tables()}
-        found = match_samples(rows, list(tables.values()), JOINED_ROWS if len(tables) > 1 else settings.profile_rows)
+        limit = JOINED_ROWS if len(tables) > 1 else settings.profile_rows
+        found = rows if isinstance(rows, dict) else match_samples(rows, list(tables.values()), limit)
         fresh = {alias: found[t.name] for alias, t in tables.items() if t.name in found}
         new.columns = {c: v for c, v in old.columns.items() if _split(c, spec)[0] not in fresh}
         for key, alias, name in named:

@@ -6,14 +6,15 @@ import { EmptyComponent } from '../shared/empty.component';
 import { FileDropComponent } from '../shared/file-drop.component';
 import { IconComponent } from '../shared/icon.component';
 import { ProfileComponent } from '../shared/profile.component';
+import { TablePickerComponent } from '../shared/table-picker.component';
 
-const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_table', 'target_schema', 'history',
+const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_table', 'target_schema', 'target_table', 'history',
   'reference', 'reference_name', 'source_system'];
 
 /** Discover: start a job, then see the source profile. */
 @Component({
   selector: 'app-discover',
-  imports: [EmptyComponent, FileDropComponent, IconComponent, ProfileComponent],
+  imports: [EmptyComponent, FileDropComponent, IconComponent, ProfileComponent, TablePickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
   <div class="page">
@@ -49,17 +50,27 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
               <app-file-drop name="source_sample" label="Sample rows" accept=".csv" hint="One file per table. Lets the agent profile real values and test the joins" multiple />
               <label class="field">Main table <input class="input" name="source_table" autocomplete="off" placeholder="Optional: the agent can choose" title="With several source tables: the one whose rows become the target rows"></label>
             } @else if (!s.conns().length) {
-              <div class="banner c-acc"><app-icon name="info" /><span>No database connections are set up yet. Use files instead.</span></div>
+              <div class="banner c-acc"><app-icon name="info" /><span>{{ s.connProblem() || 'No database is connected yet. Use files, or see Databricks in the README.' }}</span></div>
             } @else {
-              <label class="field">Connection <select class="input" name="source_connection" required>
-                @for (c of s.conns(); track c) { <option>{{ c }}</option> }</select></label>
-              <label class="field">Table <input class="input" name="source_table" placeholder="CUSTOMER_MASTER" required></label>
+              <input type="hidden" name="source_connection" [value]="s.conns()[0]">
+              <app-table-picker name="source_tables" [label]="s.conns()[0] + ' tables'" side="source" multiple [(picked)]="sources" />
+              @if (sources().length > 1) {
+                <label class="field">Main table <select class="input" name="source_table" title="The one whose rows become the target rows"><option value="">The agent can choose</option>
+                  @for (t of sources(); track t) { <option>{{ t }}</option> }</select></label>
+              }
             }
           </section>
           <span class="joint"><app-icon name="arrow" /></span>
           <section class="card pad stack">
-            <div class="row"><span class="ti c-acc"><app-icon name="columns" /></span><h2>Target</h2></div>
-            <app-file-drop name="target_schema" label="Target schema" accept=".sql,.csv" required />
+            <div class="row"><span class="ti c-acc"><app-icon name="columns" /></span><h2 class="grow">Target</h2>
+              @if (s.connTargets()) {
+                <div class="seg" role="group" aria-label="Target type">
+                  <button type="button" [attr.aria-pressed]="targetMode() === 'files'" (click)="targetMode.set('files')">Files</button>
+                  <button type="button" [attr.aria-pressed]="targetMode() === 'db'" (click)="targetMode.set('db')">Database</button>
+                </div>
+              }</div>
+            @if (targetMode() === 'db') { <app-table-picker name="target_table" label="Target table" side="target" [(picked)]="target" /> }
+            @else { <app-file-drop name="target_schema" label="Target schema" accept=".sql,.csv" required /> }
           </section>
         </div>
         <section class="card pad stack">
@@ -71,7 +82,7 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
             <label class="field" title="Short code for the source, such as CRM">System code <input class="input" name="source_system" placeholder="CRM"></label>
           </div>
         </section>
-        <div><button class="btn primary" [disabled]="mode() === 'db' && !s.conns().length"><app-icon name="play" />Run agent</button></div>
+        <div><button class="btn primary" [disabled]="!complete()"><app-icon name="play" />Run agent</button></div>
       </form>
       </div>
     } @else {
@@ -135,6 +146,12 @@ export class DiscoverComponent {
   readonly s = inject(StudioStore);
   cancel(): void { if (this.s.spec()) this.s.newJob.set(false); else this.s.go('jobs'); }
   readonly mode = signal<'files' | 'db'>('files');
+  readonly targetMode = signal<'files' | 'db'>('files');
+  readonly sources = signal<string[]>([]);
+  readonly target = signal<string[]>([]);
+  /** File fields check themselves. */
+  readonly complete = computed(() => (this.mode() === 'files' || (this.s.conns().length > 0 && this.sources().length > 0))
+    && (this.targetMode() === 'files' || this.target().length > 0));
   readonly side = signal<'source' | 'target'>('source');
   readonly profile = computed(() => {
     const unused = new Set(this.s.unused());

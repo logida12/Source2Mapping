@@ -21,6 +21,7 @@ const ACTIONS: Record<string, { label: string; icon: IconName; tone: string }> =
   'sql.generated': { label: 'Generated SQL', icon: 'transform', tone: 'c-acc' },
   'samples.added': { label: 'Added sample files', icon: 'upload', tone: 'c-mute' },
   'checks.run': { label: 'Ran checks', icon: 'validate', tone: 'c-acc' },
+  'job.deploy_failed': { label: 'Deployment failed', icon: 'deploy', tone: 'c-bad' },
   'job.deployed': { label: 'Deployed', icon: 'deploy', tone: 'c-pii' },
   'job.deleted': { label: 'Deleted job', icon: 'trash', tone: 'c-bad' },
   'library.saved': { label: 'Saved to library', icon: 'library', tone: 'c-mute' },

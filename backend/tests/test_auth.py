@@ -47,7 +47,7 @@ def test_every_route_needs_a_session():
 
 # The lowest role each change needs. A new route that is missing here fails the test.
 NEEDS = {
-    ("post", "/v1/mapping-jobs"): "reviewer", ("delete", "/v1/mapping-jobs/{job_id}"): "releaser",
+    ("get", "/v1/connections/{name}/tables"): "reviewer", ("post", "/v1/mapping-jobs"): "reviewer", ("delete", "/v1/mapping-jobs/{job_id}"): "releaser",
     ("post", "/v1/mapping-jobs/{job_id}/samples"): "reviewer", ("put", "/v1/specs/{job_id}/review"): "reviewer",
     ("post", "/v1/specs/{job_id}/reviews"): "reviewer", ("post", "/v1/specs/{job_id}/validation-runs"): "reviewer",
     ("post", "/v1/deployments"): "releaser", ("post", "/v1/library"): "reviewer",

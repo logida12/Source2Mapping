@@ -72,6 +72,7 @@ class ReviewRequest(BaseModel):
 class DeploymentRequest(BaseModel):
     job_id: str
     env: Env
+    mode: Literal["append", "replace"] | None = None  # needed when the target already has rows
 
 
 class LibraryEntry(BaseModel):

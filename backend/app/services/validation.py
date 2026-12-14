@@ -1,7 +1,20 @@
+from app.agent.inputs import InputError
 from app.models.accounts import User
 from app.models.api import Job, LoadResult
-from app.services import jobs, samples, testload
+from app.services import databricks, jobs, samples, source, testload
 from app.storage.store import store
+
+
+def _rows(job: Job) -> samples.Sample | None:
+    """The sample rows. After a restart, those of a connected database are read again."""
+    held = samples.get(job.job_id)
+    if job.inputs.get("source_connection") and not (held and held.columns):
+        try:
+            with databricks.Databricks() as db:
+                samples.add(job.job_id, job.spec, source.read_again(db, job.spec), None)
+        except (databricks.DatabaseError, InputError) as e:
+            raise testload.CannotTest(f"The sample rows could not be read. {e}") from e
+    return samples.get(job.job_id)
 
 
 def run_validation(job: Job, user: User) -> dict:
@@ -18,7 +31,7 @@ def run_validation(job: Job, user: User) -> dict:
     ]
     preview = {"columns": [], "rows": []}
     try:
-        result = testload.run(job, samples.get(job.job_id))
+        result = testload.run(job, _rows(job))
         checks += result.checks
         preview = result.preview
         job.load = LoadResult(tested=True, rows_read=result.rows_read, rows_loaded=result.rows_loaded,

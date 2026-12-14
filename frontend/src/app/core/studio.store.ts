@@ -22,7 +22,10 @@ export interface Run {
   run_id: string; env: Env; target_table: string; started_at: string; duration_s: number; rows_written: number;
   passed: boolean; simulated?: boolean; approved_by: string | null; checks: Check[]; preview: Preview;
 }
-export interface EnvInfo { name: Env; configured: boolean; needs_approver: boolean; }
+/** A live environment loads a real table in its catalog; the others are simulated. */
+export interface EnvInfo { name: Env; configured: boolean; needs_approver: boolean; live: boolean; catalog: string; }
+export interface TableInfo { name: string; comment: string; }
+export interface Occupied { env: Env; existing_rows: number; target_table: string; }
 export interface JobSummary {
   job_id: string; created_at: string; updated_at: string; source_table: string; target_table: string; joined: number; total: number; to_review: number;
   generated: boolean; checked: boolean; deployed: Env[]; simulated: boolean;
@@ -84,6 +87,12 @@ export class StudioStore {
 
   readonly envs = signal<EnvInfo[]>([]);
   readonly conns = signal<string[]>([]);
+  /** What is missing from a half-finished database setup. */
+  readonly connProblem = signal('');
+  /** Target tables can be chosen from the database. */
+  readonly connTargets = signal(false);
+  /** The target already has rows, so someone has to say what happens to them. */
+  readonly occupied = signal<Occupied | null>(null);
   readonly library = signal<LibraryEntry[]>([]);
   readonly libraryLoading = signal(false);
   readonly busy = signal<Busy | null>(null);
@@ -138,7 +147,7 @@ export class StudioStore {
       });
   });
   readonly failed = computed(() => (this.checks() ?? []).filter(c => c.res === 'Fail').length);
-  readonly deployed = computed(() => new Set(this.runs().filter(r => r.passed).map(r => r.env)));
+  readonly deployed = computed(() => new Set(this.runs().filter(r => r.passed && !!r.simulated !== !!this.envs().find(e => e.name === r.env)?.live).map(r => r.env)));
   readonly done = computed<Record<Stage, boolean>>(() => ({
     discover: !!this.spec(),
     map: !!this.spec() && this.counts().open === 0,
@@ -161,7 +170,8 @@ export class StudioStore {
   constructor() {
     if (!this.api.live) { this.loadDemo(); return; }
     this.api.get<{ environments: EnvInfo[] }>('/environments').then(r => this.envs.set(r.environments), e => this.fail(e));
-    this.api.get<{ connections: string[] }>('/connections').then(r => this.conns.set(r.connections), e => this.fail(e));
+    this.api.get<{ connections: string[]; problem: string; targets: boolean }>('/connections')
+      .then(r => { this.conns.set(r.connections); this.connProblem.set(r.problem); this.connTargets.set(r.targets); }, e => this.fail(e));
     this.refreshLibrary();
     this.refreshJobs();
     // The address holds the open job, so refreshing the page returns to it.
@@ -216,6 +226,10 @@ export class StudioStore {
       this.notify(e.message);
     });
     return true;
+  }
+
+  async listTables(side: 'source' | 'target'): Promise<TableInfo[]> {
+    return (await this.api.get<{ tables: TableInfo[] }>(`/connections/${this.conns()[0]}/tables?side=${side}`)).tables;
   }
 
   // ----- Job -----
@@ -276,7 +290,7 @@ export class StudioStore {
     this.original = new Map(spec.mappings.map(m => [m.target_column, m]));
     this.spec.set(spec); this.job.set(job); this.newJob.set(false); this.revision = 0;
     this.select(null); this.sort.set(null); this.filter.set('all'); this.query.set(''); this.view.set('table');
-    this.runs.set([]); this.env.set('DEV'); this.toast.set(null);
+    this.runs.set([]); this.occupied.set(null); this.env.set('DEV'); this.toast.set(null);
     this.clearResults();
   }
 
@@ -461,12 +475,15 @@ export class StudioStore {
     ];
   }
 
-  deploy(): Promise<void> {
+  deploy(mode?: 'append' | 'replace'): Promise<void> {
     return this.run('deploy', async () => {
-      const env = this.env();
-      const r = await this.api.postJson<Run>('/deployments', { job_id: this.job(), env });
+      const env = this.env(), job = this.job();
+      const r = await this.api.postJson<Run | Occupied>('/deployments', { job_id: job, env, mode });
+      if (this.job() !== job) return;
+      if ('existing_rows' in r) { this.occupied.set({ ...r, env }); return; }
+      this.occupied.set(null);
       this.runs.update(x => [r, ...x]);
-      this.notify(r.simulated ? `${env}: simulated, no data loaded` : r.passed ? `${env}: ${r.rows_written} rows loaded` : `${env}: checks failed`);
+      this.notify(r.simulated ? `${env}: simulated, no data loaded` : r.passed ? `${env}: ${r.rows_written.toLocaleString()} rows loaded` : `${env}: not loaded`);
     });
   }
 

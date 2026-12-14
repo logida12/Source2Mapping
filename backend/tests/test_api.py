@@ -64,7 +64,7 @@ def test_unusable_files_are_refused():
     assert r.status_code == 400 and "CREATE TABLE" in r.json()["detail"]
     r = client.post("/v1/mapping-jobs", files={"target_schema": ("t.sql", b"CREATE TABLE a (x INT)")},
                     data={"source_connection": "db", "source_table": "t"})
-    assert r.status_code == 400 and "not set up" in r.json()["detail"]
+    assert r.status_code == 400 and "no such connection" in r.json()["detail"]
 
 
 def test_library_dedupes_and_feeds_the_next_job():

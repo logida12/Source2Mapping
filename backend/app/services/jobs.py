@@ -31,7 +31,7 @@ def start_job(inputs: dict, files: pipeline.JobFiles, user: User) -> Job:
     job.draft = pipeline.run(files)
     job.spec = job.draft.model_copy(deep=True)
     job.status = "waiting_for_review"
-    samples.add(job.job_id, job.spec, pipeline.listed(files.source_sample), files.reference)
+    samples.add(job.job_id, job.spec, files.rows or pipeline.listed(files.source_sample), files.reference)
     store.save_job(job)
     store.log(user, "job.started", job, detail=f"{job.spec.summary.target_columns} target columns"
               + (f", {len(job.spec.source_tables)} source tables" if job.spec.joins else ""))

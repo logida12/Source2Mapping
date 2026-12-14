@@ -18,7 +18,7 @@ SURE = 99   # the agent never claims 100
 
 @dataclass
 class JobFiles:
-    target_schema: File
+    target_schema: File | read.Table
     source_schema: File | list[File] | None = None   # one or more tables
     source_sample: File | list[File] | None = None   # one file per table
     history: File | None = None
@@ -26,6 +26,8 @@ class JobFiles:
     reference_name: str | None = None
     source_system: str | None = None
     source_table: str | None = None   # the main table, when there are several
+    tables: list[read.Table] = field(default_factory=list)   # read from a database, instead of files
+    rows: joins.Rows = field(default_factory=dict)
     library: list[PastMapping] = field(default_factory=list)
 
 
@@ -36,17 +38,19 @@ def listed(files: File | list[File] | None) -> list[File]:
     return files if isinstance(files, list) else [files] if files else []
 
 
-def _read_source(files: JobFiles, target: read.Table) -> tuple[joins.Plan, joins.Rows]:
+def read_source(files: JobFiles, target: read.Table) -> tuple[joins.Plan, joins.Rows]:
     """The source tables, how they are joined, and their sample rows."""
     schemas, samples = listed(files.source_schema), listed(files.source_sample)
-    if not schemas and not samples:
+    if not schemas and not samples and not files.tables:
         raise InputError("Add a source schema or sample rows.")
-    if schemas:
+    if files.tables:
+        tables = files.tables
+    elif schemas:
         tables = read.read_tables(schemas, "Source schema")
     else:
         one = files.source_table if len(samples) == 1 else None
         tables = [read.Table(one or f.stem, [Column(h, "STRING") for h in read.read_sample(f, 1)]) for f in samples]
-    rows = read.match_samples(samples, tables, JOINED_ROWS if len(tables) > 1 else settings.profile_rows)
+    rows = dict(files.rows) if files.tables else read.match_samples(samples, tables, JOINED_ROWS if len(tables) > 1 else settings.profile_rows)
     plan = joins.plan(tables, rows, target, files.source_table if len(tables) > 1 else None)
     main = plan.tables[0].name
     if main in rows:
@@ -55,8 +59,10 @@ def _read_source(files: JobFiles, target: read.Table) -> tuple[joins.Plan, joins
 
 
 def run(files: JobFiles) -> Spec:
-    target = read.read_table(files.target_schema, "Target schema")
-    plan, rows = _read_source(files, target)
+    target = files.target_schema
+    if isinstance(target, File):
+        target = read.read_table(target, "Target schema")
+    plan, rows = read_source(files, target)
     source, several = plan.tables[0], len(plan.tables) > 1
     sources = [replace(c, table="" if alias == joins.MAIN else alias, near=joins.short(t.name) if several else "")
                for t, alias in zip(plan.tables, plan.aliases, strict=True) for c in t.columns]

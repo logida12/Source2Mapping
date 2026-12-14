@@ -32,6 +32,7 @@ export class ApiPageComponent {
   readonly tones = { GET: 'c-ok', POST: 'c-acc', PUT: 'c-warn', DELETE: 'c-bad' };
   readonly endpoints: Endpoint[] = [
     { method: 'GET', path: '/connections', what: 'Connections' },
+    { method: 'GET', path: '/connections/Databricks/tables', what: 'Tables to choose from' },
     { method: 'GET', path: '/mapping-jobs', what: 'List jobs' },
     { method: 'POST', path: '/mapping-jobs', what: 'Start job' },
     { method: 'GET', path: '/mapping-jobs/{job_id}', what: 'Job, decisions and runs' },

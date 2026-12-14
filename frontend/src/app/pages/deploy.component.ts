@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
-import { ENVS, Env, StudioStore } from '../core/studio.store';
+import { ENVS, Env, Run, StudioStore } from '../core/studio.store';
 import { EmptyComponent } from '../shared/empty.component';
 import { IconComponent } from '../shared/icon.component';
 import { PreviewTableComponent } from '../shared/preview-table.component';
@@ -28,10 +28,20 @@ import { ResultComponent } from '../shared/result.component';
         @for (e of envs; track e) {
           @if (!$first) { <app-icon class="link" [class.on]="!blocked(e)" name="arrow" /> }
           <button type="button" class="card env" [attr.aria-pressed]="s.env() === e" (click)="s.env.set(e)">
-            <span class="grow"><b>{{ e }}</b><span class="small muted">{{ label(e) }}</span></span>
+            <span class="grow"><b>{{ e }}</b><span class="small muted">{{ label(e) }}</span>@if (info(e)?.live) { <span class="small mono target">{{ info(e)!.catalog }}</span> }</span>
             @if (s.deployed().has(e)) { <span class="flag c-ok"><app-icon name="check" /></span> }</button>
         }
       </div>
+      @if (s.busy() === 'deploy' && info(s.env())?.live) { <div class="banner c-acc" role="status"><app-icon name="clock" />Loading. The warehouse may need a minute to start. Keep this page open.</div> }
+      @let o = s.occupied();
+      @if (o && o.env === s.env() && s.busy() !== 'deploy') {
+        <section class="card pad stack" role="alertdialog" aria-labelledby="occupied">
+          <div class="row"><span class="ti c-warn"><app-icon name="warn" /></span><div><h2 id="occupied">{{ o.existing_rows.toLocaleString() }} {{ o.existing_rows === 1 ? 'row is' : 'rows are' }} already in {{ o.target_table }}</h2><span class="small muted">Nothing is loaded yet. What should happen to them?</span></div></div>
+          <div class="row wrap"><button type="button" class="btn primary" (click)="s.deploy('append')"><app-icon name="plus" />Keep them and add</button>
+            <button type="button" class="btn danger" (click)="s.deploy('replace')">Replace all rows</button>
+            <button type="button" class="btn quiet" (click)="s.occupied.set(null)">Cancel</button></div>
+        </section>
+      }
       <section class="card clip"><div class="cardhead"><h2>Runs</h2></div>
         @if (s.runs().length) {
           <div class="scroll"><table>
@@ -42,8 +52,8 @@ import { ResultComponent } from '../shared/result.component';
                 <td>@if (r.simulated) { <span class="chip c-warn" title="No SQL was run and no data was loaded"><app-icon name="info" />Simulated</span> } @else { <app-result [res]="r.passed ? 'Pass' : 'Fail'" /> }</td></tr>
               @if (opened() === r.run_id) {
                 <tr class="sub"><td colspan="6">
-                  <ul class="stack">@for (c of r.checks; track c.name) { <li class="row wrap"><app-result [res]="c.res" /><b>{{ c.name }}</b><span class="small muted">{{ c.detail }}</span></li> }</ul>
-                  @if (r.approved_by) { <p class="small muted">Deployed by {{ r.approved_by }}</p> }</td></tr>
+                  <ul class="stack">@for (c of r.checks; track c.name) { <li class="row wrap"><app-result [res]="c.res" /><b>{{ c.name }}</b><span class="small muted wrapany">{{ c.detail }}</span></li> }</ul>
+                  <p class="small muted">@if (r.approved_by) { Deployed by {{ r.approved_by }}. } @if (!r.simulated) { <span class="mono">{{ r.target_table }}</span>, {{ r.duration_s }} s }</p></td></tr>
               }
             }</tbody></table></div>
         } @else { <app-empty icon="clock" heading="No runs yet" text="Start with DEV." /> }
@@ -57,19 +67,20 @@ import { ResultComponent } from '../shared/result.component';
 export class DeployComponent {
   readonly s = inject(StudioStore);
   readonly envs = ENVS;
+  info(env: Env) { return this.s.envs().find(e => e.name === env); }
   /** Expanded run; a new run opens by itself. */
   readonly opened = linkedSignal<string | undefined, string | null>({ source: () => this.s.runs()[0]?.run_id, computation: id => id ?? null });
   readonly ready = computed(() => !!this.s.checks() && !this.s.failed());
 
   /** Why this environment cannot be deployed to yet; empty when it can. */
   blocked(env: Env): string {
-    if (!this.s.envs().find(e => e.name === env)?.configured) return 'Not configured';
+    if (!this.info(env)?.configured) return 'Not configured';
     const before = ENVS[ENVS.indexOf(env) - 1];
     return before && !this.s.deployed().has(before) ? `${before} first` : '';
   }
   label(env: Env): string {
-    const run = this.s.runs().find(r => r.env === env && r.passed);
-    return run ? (run.simulated ? 'Simulated ' : 'Live ') + this.time(run.started_at) : this.blocked(env) || 'Ready';
+    const run: Run | undefined = this.s.deployed().has(env) ? this.s.runs().find(r => r.env === env && r.passed) : undefined;
+    return run ? (run.simulated ? 'Simulated ' : 'Loaded ') + this.time(run.started_at) : this.blocked(env) || 'Ready';
   }
   time(iso: string): string { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 }
