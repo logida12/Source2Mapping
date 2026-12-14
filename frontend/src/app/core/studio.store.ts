@@ -1,9 +1,10 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { ApiService } from './api.service';
+import { ApiError, ApiService } from './api.service';
+import { AuthStore } from './auth.store';
 import { columnsIn, isBareColumn, masks, suggestSql, toCsv } from './sql';
 import { Mapping, Spec, Status } from '../models/spec';
 
-export type Stage = 'jobs' | 'discover' | 'map' | 'transform' | 'validate' | 'deploy' | 'library' | 'api';
+export type Stage = 'jobs' | 'discover' | 'map' | 'transform' | 'validate' | 'deploy' | 'library' | 'history' | 'users' | 'api';
 export type MapView = 'table' | 'lineage' | 'document';
 export type MapFilter = 'all' | 'recommended' | 'review' | 'gap' | 'unused';
 export type Env = 'DEV' | 'TEST' | 'PROD';
@@ -28,7 +29,7 @@ export interface JobSummary {
 }
 interface SavedJob {
   job_id: string; spec: Spec; draft: Spec; review: Mapping[] | null; sql: string | null; problems: string[];
-  checks: Check[] | null; load: TestLoad | null; runs: Run[];
+  checks: Check[] | null; load: TestLoad | null; runs: Run[]; revision: number;
 }
 export interface LibraryEntry { source_column: string; target_column: string; rule: string | null; project: string; }
 export type SortKey = 'target' | 'source' | 'confidence' | 'status';
@@ -36,7 +37,7 @@ export type SortKey = 'target' | 'source' | 'confidence' | 'status';
 export interface Proposal { column: string; source: string; sql: string; }
 interface Toast { text: string; undo?: () => void; }
 
-const STAGES: Stage[] = ['jobs', 'discover', 'map', 'transform', 'validate', 'deploy', 'library', 'api'];
+const STAGES: Stage[] = ['jobs', 'discover', 'map', 'transform', 'validate', 'deploy', 'library', 'history', 'users', 'api'];
 export const ENVS: Env[] = ['DEV', 'TEST', 'PROD'];
 export const isOpen = (m: Mapping) => m.status === 'review' || m.status === 'gap';
 /** A gap has no SQL to approve; identity columns have none either but need none. */
@@ -53,6 +54,9 @@ const RANK: Record<Res, number> = { Fail: 0, Warning: 1, Pass: 2, Info: 3, Skipp
 @Injectable({ providedIn: 'root' })
 export class StudioStore {
   readonly api = inject(ApiService);
+  readonly auth = inject(AuthStore);
+  readonly canEdit = computed(() => this.auth.can('reviewer'));
+  readonly canRelease = computed(() => this.auth.can('releaser'));
   readonly stage = signal<Stage>('jobs');
   readonly spec = signal<Spec | null>(null);
   readonly job = signal<string | null>(null);
@@ -89,6 +93,10 @@ export class StudioStore {
   private original = new Map<string, Mapping>();
   /** Saves run one after another, so an older one never lands last. */
   private saving: Promise<void> = Promise.resolve();
+  /** Version of the job these mappings are based on. The server refuses a save based on an older one. */
+  private revision = 0;
+  /** Goes up when someone else's version replaces ours, so saves still waiting are dropped. */
+  private epoch = 0;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   readonly mappings = computed(() => this.spec()?.mappings ?? []);
@@ -128,7 +136,7 @@ export class StudioStore {
     transform: !!this.sql() && !this.problems().length,
     validate: !!this.checks() && !this.failed() && !!this.testLoad()?.tested,
     deploy: this.deployed().size > 0,
-    jobs: false, library: false, api: false,
+    jobs: false, library: false, history: false, users: false, api: false,
   }));
   readonly unsaved = computed(() => {
     const spec = this.spec();
@@ -183,7 +191,22 @@ export class StudioStore {
   private async run(kind: Busy, work: () => Promise<void>): Promise<void> {
     if (this.busy()) return;
     this.busy.set(kind);
-    try { await work(); } catch (e) { this.fail(e); } finally { this.busy.set(null); }
+    try { await work(); } catch (e) { if (!this.conflict(e)) this.fail(e); } finally { this.busy.set(null); }
+  }
+  /** Resolves when every decision made so far has been saved. */
+  settled(): Promise<void> { return this.saving; }
+
+  /** Someone else changed the job first: show their version. */
+  private conflict(e: unknown): boolean {
+    const job = this.job();
+    if (!(e instanceof ApiError) || e.status !== 409 || !job) return false;
+    const epoch = ++this.epoch;
+    setTimeout(async () => {
+      if (epoch !== this.epoch) return;   // a later conflict does the same
+      await this.openJob(job, this.stage());
+      this.notify(e.message);
+    });
+    return true;
   }
 
   // ----- Job -----
@@ -210,6 +233,7 @@ export class StudioStore {
       await this.saving;
       const j = await this.api.get<SavedJob>(`/mapping-jobs/${id}`);
       this.load(j.draft, j.job_id);
+      this.revision = j.revision;
       this.spec.set({ ...j.draft, mappings: j.review ?? j.spec.mappings });
       this.sql.set(j.sql); this.problems.set(j.problems); this.runs.set(j.runs);
       if (j.checks) this.showChecks(j.checks, j.load);
@@ -228,15 +252,20 @@ export class StudioStore {
   }
 
   private saveReview(): void {
-    const job = this.job(), mappings = this.mappings();
+    const job = this.job(), mappings = this.mappings(), epoch = this.epoch;
     if (!job) return;
-    this.saving = this.saving.then(() => this.api.putJson(`/specs/${job}/review`, { mappings }))
-      .catch(() => this.notify('Your last change was not saved. Check that the server is running.'));
+    this.saving = this.saving.then(async () => {
+      if (epoch !== this.epoch) return;
+      const r = await this.api.putJson<{ revision: number }>(`/specs/${job}/review`, { mappings, revision: this.revision });
+      if (this.job() === job) this.revision = r.revision;
+    }).catch(e => {
+      if (!this.conflict(e)) this.notify(e instanceof ApiError ? `Your last change was not saved. ${e.message}` : 'Your last change was not saved. Check that the server is running.');
+    });
   }
 
   private load(spec: Spec, job: string | null): void {
     this.original = new Map(spec.mappings.map(m => [m.target_column, m]));
-    this.spec.set(spec); this.job.set(job); this.newJob.set(false);
+    this.spec.set(spec); this.job.set(job); this.newJob.set(false); this.revision = 0;
     this.select(null); this.sort.set(null); this.filter.set('all'); this.query.set(''); this.view.set('table');
     this.runs.set([]); this.env.set('DEV'); this.toast.set(null);
     this.clearResults();
@@ -256,6 +285,7 @@ export class StudioStore {
   propose(column: string, source: string): void {
     const m = this.mappings().find(x => x.target_column === column), spec = this.spec();
     if (!m || !spec) return;
+    if (!this.canEdit()) { this.select(column); return; }
     if (m.rule_type === 'generated') { this.notify(`${column} is generated by the target`); return; }
     if (m.source_columns.length === 1 && m.source_columns[0] === source) { this.select(column); return; }
     this.proposal.set({ column, source, sql: suggestSql(m, source, spec.source_profile[source]?.data_type ?? '') });
@@ -265,8 +295,13 @@ export class StudioStore {
   /** Generated SQL and checks no longer match once a decision changes. */
   private clearResults(): void { this.sql.set(null); this.problems.set([]); this.checks.set(null); this.testLoad.set(null); this.loaded.set(null); }
 
-  private setMappings(mappings: Mapping[]): void {
+  private setMappings(next: Mapping[]): void {
     const spec = this.spec();
+    if (!this.canEdit()) { this.notify('Your role can only view mappings'); return; }
+    // Show the signature at once. The server sets the real one.
+    const before = new Map(this.mappings().map(m => [m.target_column, m]));
+    const mappings = next.map(m => m === before.get(m.target_column) || m.reviewed_at !== before.get(m.target_column)?.reviewed_at ? m
+      : isDecided(m) ? { ...m, reviewed_by: this.auth.user()?.name, reviewed_at: new Date().toISOString() } : { ...m, reviewed_by: null, reviewed_at: null });
     if (spec) this.spec.set({ ...spec, mappings });
     this.clearResults();
     this.saveReview();
@@ -340,7 +375,7 @@ export class StudioStore {
       const decisions = Object.fromEntries(this.mappings().filter(m => m.reviewer_decision).map(m => [m.target_column,
         { decision: m.reviewer_decision, comment: m.reviewer_comment, expression: m.expression }]));
       const r = await this.api.postJson<{ sql: string; problems: string[] }>(
-        `/specs/${this.job()}/reviews`, { decisions, include_recommended: true });
+        `/specs/${this.job()}/reviews`, { decisions, include_recommended: true, revision: this.revision });
       this.sql.set(r.sql); this.problems.set(r.problems); this.checks.set(null);
     });
   }
@@ -383,10 +418,10 @@ export class StudioStore {
     ];
   }
 
-  deploy(approver: string): Promise<void> {
+  deploy(): Promise<void> {
     return this.run('deploy', async () => {
       const env = this.env();
-      const r = await this.api.postJson<Run>('/deployments', { job_id: this.job(), env, approved_by: approver || null });
+      const r = await this.api.postJson<Run>('/deployments', { job_id: this.job(), env });
       this.runs.update(x => [r, ...x]);
       this.notify(r.simulated ? `${env}: simulated, no data loaded` : r.passed ? `${env}: ${r.rows_written} rows loaded` : `${env}: checks failed`);
     });

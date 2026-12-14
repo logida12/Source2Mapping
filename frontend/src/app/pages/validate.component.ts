@@ -16,7 +16,7 @@ import { ResultComponent } from '../shared/result.component';
     <div class="pagehead"><h1>Validate
         @if (s.checks() && !s.testLoad()?.tested) { <span class="chip c-warn" title="The mapping and SQL were checked, but no rows were loaded"><app-icon name="info" />Load not tested</span> }</h1>
       @if (s.checks()) {
-        <button type="button" class="btn quiet" [disabled]="!!s.busy()" (click)="s.runChecks()"><app-icon name="refresh" />Rerun</button>
+        @if (s.canEdit()) { <button type="button" class="btn quiet" [disabled]="!!s.busy()" (click)="s.runChecks()"><app-icon name="refresh" />Rerun</button> }
         @if (s.failed()) { <button type="button" class="btn primary" (click)="s.go('map')">Fix mapping</button> }
         @else { <button type="button" class="btn primary" (click)="s.go('deploy')">Deploy<app-icon name="arrow" /></button> }
       }
@@ -34,7 +34,7 @@ import { ResultComponent } from '../shared/result.component';
             <span class="mix" aria-hidden="true">@if (l.rows_loaded) { <i class="c-ok" [style.flex-grow]="l.rows_loaded"></i> }@if (l.rows_rejected) { <i class="c-bad" [style.flex-grow]="l.rows_rejected"></i> }</span>
             @if (l.rows_rejected) { <span class="chip c-bad">{{ l.rows_rejected.toLocaleString() }} failed</span> }
           </section>
-        } @else if (l.needs.length) {
+        } @else if (l.needs.length && s.canEdit()) {
           <form class="card pad stack" (submit)="add($event)">
             <div class="row"><span class="ti c-warn"><app-icon name="database" /></span><div><h2>Add files to test the load</h2>
               <p class="small muted">Uploaded rows are only kept until the app restarts.</p></div></div>
@@ -62,7 +62,7 @@ import { ResultComponent } from '../shared/result.component';
       }
     } @else if (s.sql()) {
       <div class="card"><app-empty icon="validate" heading="Ready to check" text="Check the mapping and load the sample rows into a test table.">
-        <button type="button" class="btn primary" (click)="s.runChecks()">Run checks</button></app-empty></div>
+        @if (s.canEdit()) { <button type="button" class="btn primary" (click)="s.runChecks()">Run checks</button> }</app-empty></div>
     } @else {
       <div class="card"><app-empty icon="validate" heading="No SQL yet" text="Generate the SQL first.">
         <button type="button" class="btn primary" (click)="s.go('transform')">Transform</button></app-empty></div>

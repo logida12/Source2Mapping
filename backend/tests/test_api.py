@@ -1,10 +1,8 @@
 from pathlib import Path
 
-from fastapi.testclient import TestClient
+from tests.conftest import signed_in
 
-from app.main import app
-
-client = TestClient(app)
+client = signed_in()
 CRM = Path(__file__).resolve().parents[2] / "samples" / "crm_customer"
 
 
@@ -40,6 +38,7 @@ def test_full_flow():
     assert val["passed"] and val["load"]["tested"] and val["load"]["rows_loaded"] == 300
     run = client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"}).json()
     assert run["passed"] and run["simulated"] and run["rows_written"] == 0
+    assert run["approved_by"] == "Ana Admin"
     assert client.post("/v1/deployments", json={"job_id": jid, "env": "PROD"}).status_code == 400
 
 
@@ -89,7 +88,8 @@ def test_work_in_progress_survives_a_restart():
     for m in mappings:
         if m["status"] in {"review", "gap"}:
             m.update(status="approved", reviewer_decision="edit", expression="'X'", source_columns=["BRANCH_CD"])
-    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings}).status_code == 204
+    assert client.put(f"/v1/specs/{jid}/review", json={"mappings": mappings}).json() == {"revision": 1}
+    mappings = client.get(f"/v1/mapping-jobs/{jid}").json()["review"]   # now signed
     _restart()
     job = client.get(f"/v1/mapping-jobs/{jid}").json()
     assert job["review"] == mappings
@@ -121,7 +121,8 @@ def test_job_list_shows_progress():
     _review(jid, RISK_CATEGORY={"decision": "edit", "expression": "'LOW'"})
     assert listed() == (True, False, [], False)
     client.post(f"/v1/specs/{jid}/validation-runs")
-    for env in ("TEST", "DEV", "DEV"):
+    assert client.post("/v1/deployments", json={"job_id": jid, "env": "TEST"}).status_code == 400   # DEV first
+    for env in ("DEV", "TEST", "DEV"):
         client.post("/v1/deployments", json={"job_id": jid, "env": env})
     assert listed() == (True, True, ["DEV", "TEST"], True)
 
@@ -133,7 +134,7 @@ def test_review_must_match_the_job():
 
 def test_delete_job():
     jid = _start_job()
-    client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"})
+    assert client.post("/v1/deployments", json={"job_id": jid, "env": "DEV"}).status_code == 400   # nothing checked
     assert client.delete(f"/v1/mapping-jobs/{jid}").status_code == 204
     assert client.get(f"/v1/mapping-jobs/{jid}").status_code == 404
     assert client.delete(f"/v1/mapping-jobs/{jid}").status_code == 404

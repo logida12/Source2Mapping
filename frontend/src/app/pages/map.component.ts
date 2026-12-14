@@ -24,9 +24,9 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
     <div class="pagehead"><h1>Map</h1>
       @if (s.spec()) {
         <button type="button" class="btn quiet" title="Download the mapping as CSV" (click)="s.exportCsv()"><app-icon name="download" />Export</button>
-        @if (s.counts().recommended) {
+        @if (s.counts().recommended && s.canEdit()) {
           <button type="button" class="btn primary" title="Approve every recommended mapping" (click)="s.approveAll()"><app-icon name="check" />Approve all {{ s.counts().recommended }}</button>
-        } @else if (s.counts().open) {
+        } @else if (s.counts().open && s.canEdit()) {
           <button type="button" class="btn primary" title="Open the next mapping that needs you" (click)="next()">Next open<app-icon name="arrow" /></button>
         } @else {
           <button type="button" class="btn primary" (click)="s.go('transform')">Transform<app-icon name="arrow" /></button>
@@ -34,8 +34,8 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
       }
     </div>
     @if (!s.spec()) {
-      <div class="card"><app-empty icon="map" heading="No mappings yet" text="Run a job to see suggestions here.">
-        <button type="button" class="btn primary" (click)="s.startNew()">New job</button></app-empty></div>
+      <div class="card"><app-empty icon="map" heading="No mappings yet" text="Open a job to see its mappings.">
+        <button type="button" class="btn primary" (click)="s.go('jobs')">Jobs</button></app-empty></div>
     } @else {
       <div class="tiles" role="group" aria-label="Filter mappings">
         @for (t of tiles(); track t.id) {
@@ -80,7 +80,7 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
           } @else {
             <div class="scroll"><table>
               <thead><tr>
-                <th scope="col" class="tickcell"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" [indeterminate]="!!checked().size && !allChecked()" (change)="checkAll()"></th>
+                @if (s.canEdit()) { <th scope="col" class="tickcell"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" [indeterminate]="!!checked().size && !allChecked()" (change)="checkAll()"></th> }
                 @for (h of heads; track h.label) {
                   @if (h.key; as k) {
                     <th scope="col" [attr.aria-sort]="s.sort()?.key === k ? (s.sort()!.desc ? 'descending' : 'ascending') : null">
@@ -90,7 +90,7 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
                 <th scope="col"><span class="sr">Flags and actions</span></th></tr></thead>
               <tbody>@for (m of s.rows(); track m.target_column) {
                 <tr class="pick" [class.on]="s.selected() === m.target_column" (click)="s.select(m.target_column)">
-                  <td class="tickcell" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + m.target_column" [checked]="checked().has(m.target_column)" (change)="check(m.target_column)"></td>
+                  @if (s.canEdit()) { <td class="tickcell" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + m.target_column" [checked]="checked().has(m.target_column)" (change)="check(m.target_column)"></td> }
                   <td><button type="button" class="rowbtn" [id]="'row-' + m.target_column" [attr.aria-expanded]="s.selected() === m.target_column">{{ m.target_column }}</button></td>
                   <td class="mono">@if (m.source_columns.length) { {{ m.source_columns.join(', ') }} } @else { <span class="muted" title="No source column">—</span> }</td>
                   <td><app-rule [type]="m.rule_type" /></td>
@@ -100,7 +100,7 @@ interface Tile { id: MapFilter; n: number; label: string; icon: IconName; tone: 
                     @if (m.pii) { <span class="flag c-pii" title="Personal data"><app-icon name="shield" /><span class="sr">Personal data</span></span> }
                     @if (m.warnings.length) { <span class="flag c-warn" [title]="m.warnings.join(' ')"><app-icon name="warn" /><span class="sr">Warning</span></span> }
                     @if (m.joins.length) { <span class="muted" [title]="m.joins.join(' ')"><app-icon name="join" /><span class="sr">Join</span></span> }
-                    @if (open(m) || m.status === 'recommended') {
+                    @if (s.canEdit() && (open(m) || m.status === 'recommended')) {
                       <span class="quick" (click)="$event.stopPropagation()">
                         @if (can(m)) { <button type="button" class="btn quiet icon sm c-ok" [attr.aria-label]="'Approve ' + m.target_column" title="Approve" (click)="one(m.target_column, true)"><app-icon name="check" /></button> }
                         @else { <button type="button" class="btn quiet icon sm" [attr.aria-label]="'Write a rule for ' + m.target_column" title="Write a rule" (click)="s.select(m.target_column)"><app-icon name="edit" /></button> }

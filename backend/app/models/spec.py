@@ -42,6 +42,8 @@ class Mapping(BaseModel):
     joins: list[str] = []
     reviewer_decision: str | None = None
     reviewer_comment: str | None = None
+    reviewed_by: str | None = None  # set by the server from the signed-in user
+    reviewed_at: str | None = None
 
 
 class TargetColumn(BaseModel):

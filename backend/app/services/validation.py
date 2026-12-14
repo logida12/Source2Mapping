@@ -1,9 +1,10 @@
+from app.models.accounts import User
 from app.models.api import Job, LoadResult
-from app.services import samples, testload
+from app.services import jobs, samples, testload
 from app.storage.store import store
 
 
-def run_validation(job: Job) -> dict:
+def run_validation(job: Job, user: User) -> dict:
     """Check required columns, then load the sample rows into a test copy of the target."""
     nullable = {c.name: c.nullable or c.identity for c in job.spec.target_columns}
     missing = [m.target_column for m in job.spec.mappings
@@ -29,8 +30,16 @@ def run_validation(job: Job) -> dict:
     except testload.BrokenSql as e:
         job.load = LoadResult(tested=False, reason=str(e))
         checks.append({"name": "Test load", "scope": "Data", "res": "Fail", "detail": str(e)})
-    job.checks = checks
-    store.save_job(job)
+    with jobs.lock:
+        now = jobs.fresh(job.job_id, job.revision)   # the load takes a while; do not undo a change made meanwhile
+        if now.sql != job.sql:
+            raise jobs.Conflict("The SQL changed while the checks ran. Run them again.")
+        now.checks, now.load = checks, job.load
+        store.save_job(now)
+    failed = sum(c["res"] == "Fail" for c in checks)
+    load = job.load
+    loaded = f"{load.rows_loaded} of {load.rows_read} sample rows loaded" if load.tested else "load not tested"
+    store.log(user, "checks.run", job, detail=f"{f'{failed} failed' if failed else 'Passed'}, {loaded}")
     return {"job_id": job.job_id, "source": job.spec.source_table, "target_table": job.spec.target_table,
             "passed": all(c["res"] != "Fail" for c in checks), "checks": checks,
             "load": job.load, "preview": preview}

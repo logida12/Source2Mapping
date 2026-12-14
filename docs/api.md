@@ -1,25 +1,41 @@
 # API (/v1)
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET  | /v1/connections | Named database connections (names only) |
-| POST | /v1/mapping-jobs | Start a job: target schema plus source files or a connection (multipart) |
-| GET  | /v1/mapping-jobs | Saved jobs with their progress, last changed first |
-| GET  | /v1/mapping-jobs/{job_id} | A job with its spec, review so far, SQL, checks and runs |
-| DELETE | /v1/mapping-jobs/{job_id} | Delete a job and its runs |
-| POST | /v1/mapping-jobs/{job_id}/samples | Add sample rows or the lookup file again for the test load (multipart) |
-| GET  | /v1/specs/{job_id} | The mapping spec |
-| PUT  | /v1/specs/{job_id}/review | Save the review so far, without generating SQL |
-| POST | /v1/specs/{job_id}/reviews | Send decisions; the agent resumes and returns the load SQL |
-| POST | /v1/specs/{job_id}/validation-runs | Check the mapping and load the sample rows into an in-memory test table |
-| GET  | /v1/environments | Deployment targets and whether each is configured |
-| POST | /v1/deployments | Deploy to DEV, TEST or PROD (PROD needs an approver) |
-| GET  | /v1/library | Saved mappings used as evidence |
-| POST | /v1/library | Save approved mappings |
+Everything except `/v1/auth` needs a signed-in user: send the `rainai_session` cookie that
+`/v1/auth/login` sets. Without it the answer is 401; with too low a role, 403. Roles, each
+including the ones before: viewer, reviewer, releaser, admin. Reading needs viewer.
+
+| Method | Path | Purpose | Role |
+|---|---|---|---|
+| GET  | /v1/auth/me | Signed-in user, and whether the first admin must still be created | none |
+| POST | /v1/auth/setup | Create the first admin; works once | none |
+| POST | /v1/auth/login | Sign in | none |
+| POST | /v1/auth/logout | Sign out | none |
+| POST | /v1/auth/password | Change your own password | signed in |
+| GET  | /v1/connections | Named database connections (names only) | viewer |
+| POST | /v1/mapping-jobs | Start a job: target schema plus source files or a connection (multipart) | reviewer |
+| GET  | /v1/mapping-jobs | Saved jobs with their progress, last changed first | viewer |
+| GET  | /v1/mapping-jobs/{job_id} | A job with its spec, review so far, SQL, checks and runs | viewer |
+| DELETE | /v1/mapping-jobs/{job_id} | Delete a job and its runs | releaser |
+| POST | /v1/mapping-jobs/{job_id}/samples | Add sample rows or the lookup file again for the test load (multipart) | reviewer |
+| GET  | /v1/specs/{job_id} | The mapping spec | viewer |
+| PUT  | /v1/specs/{job_id}/review | Save the review so far, without generating SQL | reviewer |
+| POST | /v1/specs/{job_id}/reviews | Send decisions; the agent resumes and returns the load SQL | reviewer |
+| POST | /v1/specs/{job_id}/validation-runs | Check the mapping and load the sample rows into an in-memory test table | reviewer |
+| GET  | /v1/environments | Deployment targets and whether each is configured | viewer |
+| POST | /v1/deployments | Deploy to DEV, then TEST (simulated); needs SQL and passing checks. PROD is not set up | releaser |
+| GET  | /v1/library | Saved mappings used as evidence | viewer |
+| POST | /v1/library | Save approved mappings | reviewer |
+| GET  | /v1/history | Who did what, newest first (`job_id`, `before`, `limit`); account entries for admins only | viewer |
+| GET  | /v1/users | Users | admin |
+| POST | /v1/users | Add a user with a temporary password | admin |
+| PATCH | /v1/users/{username} | Change name, role or access, or set a temporary password | admin |
 
 Multipart fields for `POST /v1/mapping-jobs`: `target_schema` (required),
 `source_system`, then either `source_schema` + `source_sample` (files) or
 `source_connection` + `source_table` (database, not available yet: returns 400), plus optional `history`,
 `reference`, `reference_name`.
+
+`PUT …/review` and `POST …/reviews` accept the `revision` your changes are based on, and answer 409
+if someone else changed the job since. `PUT` returns the new revision.
 
 Interactive docs: http://127.0.0.1:8000/docs

@@ -1,11 +1,10 @@
 """The test load runs the generated SQL on the sample rows."""
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
 from app.services import samples
+from tests.conftest import signed_in
 
-client = TestClient(app)
+client = signed_in()
 SOURCE = b"""CREATE TABLE S.PEOPLE (
   PERSON_ID VARCHAR(10) COMMENT 'Person id', START_DT VARCHAR(10) COMMENT 'Start date',
   AMOUNT VARCHAR(12) COMMENT 'Amount', GRADE CHAR(2) COMMENT 'Grade code', EMAIL VARCHAR(80) COMMENT 'Email address')"""

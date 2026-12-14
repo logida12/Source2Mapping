@@ -45,6 +45,10 @@ export class ApiPageComponent {
     { method: 'POST', path: '/deployments', what: 'Deploy' },
     { method: 'GET', path: '/library', what: 'Saved mappings' },
     { method: 'POST', path: '/library', what: 'Save mappings' },
+    { method: 'GET', path: '/history', what: 'Who did what' },
+    { method: 'GET', path: '/auth/me', what: 'Signed-in user' },
+    { method: 'POST', path: '/auth/login', what: 'Sign in' },
+    { method: 'POST', path: '/auth/logout', what: 'Sign out' },
   ];
   needsJob(e: Endpoint): boolean { return e.path.includes('{job_id}'); }
   async call(e: Endpoint): Promise<void> {

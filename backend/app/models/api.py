@@ -26,6 +26,7 @@ class Job(BaseModel):
     spec: Spec | None = None
     draft: Spec | None = None  # the agent's spec, before any review
     review: list[Mapping] | None = None  # the mappings as the reviewer last left them
+    revision: int = 0  # goes up with each saved decision, so two reviewers cannot overwrite each other
     sql: str | None = None
     problems: list[str] = []
     notes: list[str] = []
@@ -49,6 +50,7 @@ class JobSummary(BaseModel):
 
 class SaveReviewRequest(BaseModel):
     mappings: list[Mapping]
+    revision: int | None = None  # the revision these changes are based on
 
 
 class ReviewDecision(BaseModel):
@@ -60,13 +62,12 @@ class ReviewDecision(BaseModel):
 class ReviewRequest(BaseModel):
     decisions: dict[str, ReviewDecision]  # keyed by target column
     include_recommended: bool = True  # also load recommended rows nobody decided on
-    reviewer: str | None = None
+    revision: int | None = None  # refuse when the job has changed since
 
 
 class DeploymentRequest(BaseModel):
     job_id: str
     env: Env
-    approved_by: str | None = None
 
 
 class LibraryEntry(BaseModel):

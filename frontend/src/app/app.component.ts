@@ -3,11 +3,14 @@ import { ENVS, Stage, StudioStore } from './core/studio.store';
 import { ApiPageComponent } from './pages/api-page.component';
 import { DeployComponent } from './pages/deploy.component';
 import { DiscoverComponent } from './pages/discover.component';
+import { HistoryComponent } from './pages/history.component';
 import { JobsComponent } from './pages/jobs.component';
 import { LibraryComponent } from './pages/library.component';
 import { MapComponent } from './pages/map.component';
 import { TransformComponent } from './pages/transform.component';
+import { UsersComponent } from './pages/users.component';
 import { ValidateComponent } from './pages/validate.component';
+import { AccountMenuComponent } from './shared/account-menu.component';
 import { IconComponent, IconName } from './shared/icon.component';
 import { ThemeSwitcherComponent } from './shared/theme-switcher.component';
 
@@ -16,9 +19,9 @@ function localStorageGet(key: string): string | null { try { return localStorage
 interface NavItem { id: Stage; label: string; icon: IconName; }
 
 @Component({
-  selector: 'app-root',
+  selector: 'app-shell',
   imports: [JobsComponent, DiscoverComponent, MapComponent, TransformComponent, ValidateComponent, DeployComponent, LibraryComponent,
-    ApiPageComponent, IconComponent, ThemeSwitcherComponent],
+    HistoryComponent, UsersComponent, ApiPageComponent, AccountMenuComponent, IconComponent, ThemeSwitcherComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a class="skip" href="#main" (click)="$event.preventDefault(); main.focus()">Skip to content</a>
@@ -47,7 +50,7 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
 
         <h2 class="group"><span class="lbl">Resources</span></h2>
         <ul>
-          @for (i of extras; track i.id) {
+          @for (i of extras(); track i.id) {
             <li><button type="button" class="nav" [attr.aria-current]="s.stage() === i.id ? 'page' : null"
               [attr.aria-label]="i.label" [title]="i.label" (click)="s.go(i.id)">
               <span class="ico"><app-icon [name]="i.icon" /></span><span class="lbl"><b>{{ i.label }}</b></span>
@@ -72,6 +75,7 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
         <span class="sr" role="status">{{ status().label }}</span>
         <button type="button" class="jobpill" [title]="s.spec() ? 'Go to the next step' : 'Go to jobs'" (click)="resume()"><i class="dot {{ status().tone }}"></i>{{ status().label }}</button>
         <app-theme-switcher />
+        <app-account-menu />
       </header>
 
       <main #main id="main" tabindex="-1">
@@ -83,6 +87,8 @@ interface NavItem { id: Stage; label: string; icon: IconName; }
           @case ('validate') { <app-validate /> }
           @case ('deploy') { <app-deploy /> }
           @case ('library') { <app-library /> }
+          @case ('history') { <app-history /> }
+          @case ('users') { @if (s.auth.can('admin')) { <app-users /> } }
           @case ('api') { <app-api-page /> }
         }
       </main>
@@ -104,10 +110,12 @@ export class AppComponent {
     { id: 'validate', label: 'Validate', icon: 'validate' },
     { id: 'deploy', label: 'Deploy', icon: 'deploy' },
   ];
-  readonly extras: NavItem[] = [
+  readonly extras = computed<NavItem[]>(() => [
     { id: 'library', label: 'Library', icon: 'library' },
+    ...(this.s.api.live ? [{ id: 'history', label: 'History', icon: 'clock' } as const] : []),
+    ...(this.s.api.live && this.s.auth.can('admin') ? [{ id: 'users', label: 'Users', icon: 'users' } as const] : []),
     { id: 'api', label: 'API', icon: 'api' },
-  ];
+  ]);
   /** Where each step stands, shown under its name. */
   readonly notes = computed<Partial<Record<Stage, string>>>(() => {
     const s = this.s, c = s.counts(), spec = s.spec(), checks = s.checks();

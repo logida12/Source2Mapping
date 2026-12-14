@@ -11,7 +11,7 @@ import { IconComponent } from '../shared/icon.component';
   template: `
   <div class="page">
     <div class="pagehead"><h1>Library @if (s.library().length) { <span class="chip c-acc">{{ s.library().length }}</span> }</h1>
-      @if (s.unsaved().length) {
+      @if (s.unsaved().length && s.canEdit()) {
         <button type="button" class="btn primary" title="Save this job's approved mappings" [disabled]="!!s.busy()" (click)="s.saveLibrary()"><app-icon name="save" />Save {{ s.unsaved().length }}</button>
       }
     </div>

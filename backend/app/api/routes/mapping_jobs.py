@@ -4,7 +4,7 @@ from fastapi.concurrency import run_in_threadpool
 from app.agent.inputs import File, InputError
 from app.agent.pipeline import JobFiles
 from app.models.api import JobSummary
-from app.services import jobs, samples
+from app.services import auth, jobs, samples
 from app.storage.store import store
 
 router = APIRouter()
@@ -22,6 +22,7 @@ async def _file(upload: UploadFile | None) -> File | None:
 
 @router.post("")
 async def start_mapping_job(
+    user: auth.Reviewer,
     target_schema: UploadFile,
     source_system: str | None = Form(None),
     source_schema: UploadFile | None = None,
@@ -52,7 +53,7 @@ async def start_mapping_job(
         reference=await _file(reference), reference_name=reference_name,
         source_system=(source_system or "").strip() or None, source_table=source_table)
     try:
-        job = await run_in_threadpool(jobs.start_job, inputs, files)
+        job = await run_in_threadpool(jobs.start_job, inputs, files, user)
     except InputError as e:
         raise HTTPException(400, str(e)) from e
     return {"job_id": job.job_id, "status": job.status, "inputs": inputs, "spec": job.spec}
@@ -74,14 +75,17 @@ def get_job(job_id: str) -> dict:
 
 
 @router.delete("/{job_id}", status_code=204)
-def delete_job(job_id: str) -> None:
-    if not store.delete_job(job_id):
+def delete_job(job_id: str, user: auth.Releaser) -> None:
+    job = store.get_job(job_id)
+    if not job or not store.delete_job(job_id):
         raise HTTPException(404, "Job not found")
     samples.drop(job_id)
+    store.log(user, "job.deleted", job)
 
 
 @router.post("/{job_id}/samples", status_code=204)
-async def add_samples(job_id: str, source_sample: UploadFile | None = None, reference: UploadFile | None = None) -> None:
+async def add_samples(job_id: str, user: auth.Reviewer, source_sample: UploadFile | None = None,
+                      reference: UploadFile | None = None) -> None:
     """Add sample rows or the lookup file again, for the test load. They are kept in memory only."""
     job = store.get_job(job_id)
     if not job or not job.spec:
@@ -93,3 +97,4 @@ async def add_samples(job_id: str, source_sample: UploadFile | None = None, refe
         await run_in_threadpool(samples.add, job_id, job.spec, rows, lookup)
     except InputError as e:
         raise HTTPException(400, str(e)) from e
+    store.log(user, "samples.added", job, detail=", ".join(f.name for f in (rows, lookup) if f))

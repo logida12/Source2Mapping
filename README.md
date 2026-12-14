@@ -50,13 +50,25 @@ Or without Compose:
 docker build -t rainai-studio . && docker run -p 127.0.0.1:8000:8000 rainai-studio
 ```
 
-The image builds and serves `frontend/`. To serve the earlier prebuilt UI instead,
-build with `UI_BUILD=reference`.
+The image builds and serves `frontend/`. The earlier prebuilt UI
+(`UI_BUILD=reference`) has no sign-in, so it no longer works with this API.
 The port is bound to `127.0.0.1`, so only this machine can open the app.
 
 Settings come from `.env` (copy `.env.example`). Data lives in the
 `rainai-data` volume. The image runs as a non-root user and has a
 `/healthz` health check.
+
+### Signing in
+
+The first visit asks you to create the admin account; there is no default password.
+That admin adds everyone else on the **Users** page. If no admin can sign in:
+
+```bash
+docker compose exec rainai python -m app.reset_password USERNAME
+```
+
+Before opening the app to other computers, put it behind HTTPS, set
+`RAINAI_COOKIE_SECURE=true`, and have the proxy pass the original `Host` header on.
 
 Without a backend, the UI runs in demo mode from the spec embedded in
 `index.html` (`window.STM_API = null`).

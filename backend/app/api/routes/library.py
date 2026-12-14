@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.models.api import LibraryAddRequest
+from app.services import auth
 from app.storage.store import store
 
 router = APIRouter()
@@ -13,6 +14,8 @@ def list_library() -> dict:
 
 
 @router.post("")
-def add_to_library(req: LibraryAddRequest) -> dict:
+def add_to_library(req: LibraryAddRequest, user: auth.Reviewer) -> dict:
     added = store.add_library(req.entries)
+    if added:
+        store.log(user, "library.saved", detail=f"{added} mappings")
     return {"added": added, "entries": store.list_library()}

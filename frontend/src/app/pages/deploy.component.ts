@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { ENVS, Env, StudioStore } from '../core/studio.store';
 import { EmptyComponent } from '../shared/empty.component';
 import { IconComponent } from '../shared/icon.component';
 import { PreviewTableComponent } from '../shared/preview-table.component';
 import { ResultComponent } from '../shared/result.component';
 
-/** Deploy: DEV, then TEST, then PROD with an approver. */
+/** Deploy: DEV, then TEST, then PROD. */
 @Component({
   selector: 'app-deploy',
   imports: [EmptyComponent, IconComponent, PreviewTableComponent, ResultComponent],
@@ -14,10 +14,10 @@ import { ResultComponent } from '../shared/result.component';
   <div class="page">
     <div class="pagehead"><h1>Deploy</h1>
       @if (ready()) {
-        @if (needsApprover()) { <input class="input" style="width: 200px" placeholder="Approver" aria-label="Approver" [value]="approver()" (input)="approver.set($any($event.target).value)"> }
-        <button type="button" class="btn primary" [disabled]="!!s.busy() || !!blocked(s.env()) || (needsApprover() && !approver().trim())"
-          [title]="blocked(s.env())" (click)="s.deploy(needsApprover() ? approver().trim() : '')">
-          @if (s.busy() === 'deploy') { <span class="spin"></span> } @else { <app-icon name="deploy" /> }Deploy {{ s.env() }}</button>
+        @if (s.canRelease()) { <button type="button" class="btn primary" [disabled]="!!s.busy() || !!blocked(s.env())"
+          [title]="blocked(s.env())" (click)="s.deploy()">
+          @if (s.busy() === 'deploy') { <span class="spin"></span> } @else { <app-icon name="deploy" /> }Deploy {{ s.env() }}</button> }
+        @else { <span class="small muted">A release manager can deploy this.</span> }
       }
     </div>
     @if (!ready()) {
@@ -35,15 +35,15 @@ import { ResultComponent } from '../shared/result.component';
       <section class="card clip"><div class="cardhead"><h2>Runs</h2></div>
         @if (s.runs().length) {
           <div class="scroll"><table>
-            <thead><tr><th scope="col">Run</th><th scope="col">Env</th><th scope="col">Started</th><th scope="col">Rows</th><th scope="col">Result</th></tr></thead>
+            <thead><tr><th scope="col">Run</th><th scope="col">Env</th><th scope="col">By</th><th scope="col">Started</th><th scope="col">Rows</th><th scope="col">Result</th></tr></thead>
             <tbody>@for (r of s.runs(); track r.run_id) {
               <tr class="pick" [class.on]="opened() === r.run_id" (click)="opened.set(opened() === r.run_id ? null : r.run_id)">
-                <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === r.run_id"><app-icon class="chev" name="chevron" />{{ r.run_id }}</button></td><td>{{ r.env }}</td><td class="num">{{ time(r.started_at) }}</td><td class="num">{{ r.rows_written.toLocaleString() }}</td>
+                <td><button type="button" class="rowbtn row" [attr.aria-expanded]="opened() === r.run_id"><app-icon class="chev" name="chevron" />{{ r.run_id }}</button></td><td>{{ r.env }}</td><td>{{ r.approved_by ?? '—' }}</td><td class="num">{{ time(r.started_at) }}</td><td class="num">{{ r.rows_written.toLocaleString() }}</td>
                 <td>@if (r.simulated) { <span class="chip c-warn" title="No SQL was run and no data was loaded"><app-icon name="info" />Simulated</span> } @else { <app-result [res]="r.passed ? 'Pass' : 'Fail'" /> }</td></tr>
               @if (opened() === r.run_id) {
-                <tr class="sub"><td colspan="5">
+                <tr class="sub"><td colspan="6">
                   <ul class="stack">@for (c of r.checks; track c.name) { <li class="row wrap"><app-result [res]="c.res" /><b>{{ c.name }}</b><span class="small muted">{{ c.detail }}</span></li> }</ul>
-                  @if (r.approved_by) { <p class="small muted">Approved by {{ r.approved_by }}</p> }</td></tr>
+                  @if (r.approved_by) { <p class="small muted">Deployed by {{ r.approved_by }}</p> }</td></tr>
               }
             }</tbody></table></div>
         } @else { <app-empty icon="clock" heading="No runs yet" text="Start with DEV." /> }
@@ -57,11 +57,9 @@ import { ResultComponent } from '../shared/result.component';
 export class DeployComponent {
   readonly s = inject(StudioStore);
   readonly envs = ENVS;
-  readonly approver = signal('');
   /** Expanded run; a new run opens by itself. */
   readonly opened = linkedSignal<string | undefined, string | null>({ source: () => this.s.runs()[0]?.run_id, computation: id => id ?? null });
   readonly ready = computed(() => !!this.s.checks() && !this.s.failed());
-  readonly needsApprover = computed(() => !!this.s.envs().find(e => e.name === this.s.env())?.needs_approver && !this.blocked(this.s.env()));
 
   /** Why this environment cannot be deployed to yet; empty when it can. */
   blocked(env: Env): string {

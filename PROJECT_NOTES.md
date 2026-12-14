@@ -96,6 +96,18 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - Passing is strong evidence, not proof: DuckDB stands in for Databricks, and only the sample (up to 1,000 rows) is tested.
 - Fixed: one bad date, such as `31/31/2025`, no longer flips the day and month order for the whole column.
 
+### Login, roles and history (14 December)
+- The first visit asks you to create the admin account. There is no default password. Passwords need 12 characters.
+- **Users** (admins): add people, set their role, give a new temporary password, or remove access. People replace a temporary password when they sign in.
+- **Roles**, each including the ones before: **Viewer** sees everything; **Reviewer** starts jobs, decides mappings and runs checks; **Release manager** deploys and deletes jobs; **Admin** manages users. The server enforces them, not only the UI.
+- **History:** who approved, edited, rejected, reopened, generated, checked, deployed or deleted, and when. It can be searched and exported. It stays after a job is deleted, and nothing in the app can change it.
+- A decided mapping shows who signed it. The name comes from the sign-in, so it cannot be typed in.
+- If two people change one job at once, the second is told who was first and sees their version. Nothing is overwritten silently.
+- The server now also refuses to deploy without SQL and passing checks, or to TEST before DEV.
+- Sign-in lasts 12 hours (`RAINAI_SESSION_HOURS`). Five wrong passwords cause a one-minute pause.
+- No admin can sign in? `docker compose exec rainai python -m app.reset_password USERNAME`
+- Decisions made before this version have no name, because nobody was signed in.
+
 ## Where things are
 
 | What | Where |
@@ -107,6 +119,7 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 | API routes | `backend/app/api/routes/` |
 | Mapping agent | `backend/app/agent/` |
 | Test load (DuckDB) | `backend/app/services/testload.py` |
+| Login and roles | `backend/app/services/auth.py`, `frontend/src/app/core/auth.store.ts` |
 | Saved data (SQLite) | `backend/app/storage/store.py` |
 | Docker setup | `Dockerfile`, `docker-compose.yml` |
 
@@ -115,7 +128,8 @@ Only this computer can open the app, because the port is bound to `127.0.0.1`.
 - [ ] **Joins between source tables:** the agent maps one source table to one target table per job.
 - [ ] **Database connection:** deployments are simulated, and no source database can be connected, so the Database option on Discover is off.
 - [ ] **AI model:** matching uses word lists and rules, not an AI model. `RAINAI_LLM_MODEL` and `ANTHROPIC_API_KEY` have no effect yet.
-- [ ] **Login:** there is none. Add one, and HTTPS, before other people use the app.
+- [ ] **HTTPS:** needed before people on other computers use the app. Then set `RAINAI_COOKIE_SECURE=true`.
+- [ ] **Company sign-in (SSO):** accounts are the app's own.
 
 ## Commits
 

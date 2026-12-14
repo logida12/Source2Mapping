@@ -17,7 +17,8 @@ const curve = (x: number, a: number, b: number) => `M0 ${a}C${x / 2} ${a} ${x / 
   <div class="hint small" [class.on]="picked()" role="status">
     @if (picked(); as p) { <span>Choose a target for <code>{{ p }}</code></span>
       <button type="button" class="btn quiet sm" (click)="cancel()">Cancel</button>
-    } @else { Drag a source column onto a target to remap it, or click one and then the other. }</div>
+    } @else if (s.canEdit()) { Drag a source column onto a target to remap it, or click one and then the other. }
+    @else { Hover over a column to trace it. Click a target to see its mapping. }</div>
   <div class="scroll"><div class="lineage" [class.focus]="lit()" [class.picking]="picked()">
     <ul aria-label="Source columns">@for (c of sources(); track c.name) {
       <li><button type="button" class="node src" [class.off]="!c.used" [class.lit]="lit()?.s?.has(c.name)" [attr.aria-pressed]="picked() === c.name"
@@ -70,7 +71,7 @@ export class LineageComponent {
 
   // Click one, then the other: works with touch and keyboard.
   pick(name: string): void {
-    if (this.dragged) return;   // the click that ends a drag
+    if (this.dragged || !this.s.canEdit()) return;   // the click that ends a drag
     this.picked.set(this.picked() === name ? null : name);
   }
   target(column: string): void {
@@ -83,7 +84,7 @@ export class LineageComponent {
   // Drag with a mouse or pen; a finger scrolls the page instead.
   down(e: PointerEvent, name: string): void {
     this.dragged = false;
-    if (e.button || e.pointerType === 'touch') return;
+    if (e.button || e.pointerType === 'touch' || !this.s.canEdit()) return;
     this.start = { x: e.clientX, y: e.clientY, name };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }

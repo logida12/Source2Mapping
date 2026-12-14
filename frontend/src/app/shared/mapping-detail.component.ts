@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { columnsIn, masks, sqlError } from '../core/sql';
 import { StudioStore, isDecided } from '../core/studio.store';
+import { initials } from './account-menu.component';
 import { CodeComponent } from './code.component';
 import { ConfidenceComponent, scoreTone } from './confidence.component';
 import { IconComponent } from './icon.component';
@@ -33,7 +34,7 @@ import { StatusComponent } from './status.component';
           @if (m.pii) { <span class="chip c-pii" title="Contains personal data"><app-icon name="shield" />PII</span> }
         </div>
       </header>
-      <div class="actions" role="group" aria-label="Decision">
+      @if (s.canEdit()) { <div class="actions" role="group" aria-label="Decision">
         @if (editing()) {
           <button type="button" class="btn tonal grow" [disabled]="!draft().trim() || !!error()" (click)="s.saveEdit(m, draft().trim())">Save</button>
           @if (m.status !== 'gap' || s.proposal()) { <button type="button" class="btn quiet" (click)="cancelEdit()">Cancel</button> }
@@ -48,9 +49,13 @@ import { StatusComponent } from './status.component';
           <button type="button" class="btn" (click)="mode.set('edit')">Edit</button>
           <button type="button" class="btn danger" (click)="mode.set('reject')">Reject</button>
         }
-      </div>
+      </div> }
 
       <div class="inner">
+        @if (decided() && m.reviewed_by) {
+          <div class="who"><span class="avatar" aria-hidden="true">{{ short(m.reviewed_by) }}</span><span><b>{{ m.status === 'rejected' ? 'Rejected' : m.reviewer_decision === 'edit' ? 'Edited and approved' : 'Approved' }} by {{ m.reviewed_by }}</b>
+            <small class="muted">{{ when(m.reviewed_at!) }}@if (m.reviewer_comment) { · {{ m.reviewer_comment }} }</small></span></div>
+        }
         @for (w of m.warnings; track w) { <div class="banner c-warn"><app-icon name="warn" />{{ w }}</div> }
 
         @if (s.proposal(); as p) {
@@ -127,7 +132,7 @@ import { StatusComponent } from './status.component';
             <summary>Alternatives <span class="chip">{{ m.alternatives.length }}</span><app-icon class="chev" name="chevron" /></summary>
             <ul class="more">@for (a of m.alternatives; track a.source) {
               <li class="row"><span class="grow"><code>{{ a.source }}</code><br><span class="small muted">{{ a.why_not }}</span></span><app-confidence [value]="a.score" />
-                <button type="button" class="btn sm" [attr.aria-label]="'Use ' + a.source" (click)="s.propose(m.target_column, a.source)">Use</button></li>
+                @if (s.canEdit()) { <button type="button" class="btn sm" [attr.aria-label]="'Use ' + a.source" (click)="s.propose(m.target_column, a.source)">Use</button> }</li>
             }</ul>
           </details>
         }
@@ -150,10 +155,12 @@ export class MappingDetailComponent {
   readonly draft = signal('');
   readonly reason = signal('');
   readonly tone = scoreTone;
+  readonly short = initials;
+  when(iso: string): string { return new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
 
   readonly decided = computed(() => { const m = this.s.current(); return !!m && isDecided(m); });
   /** A gap has nothing to approve, so it opens ready to write. */
-  readonly editing = computed(() => this.mode() === 'edit' || (this.s.current()?.status === 'gap' && this.mode() !== 'reject'));
+  readonly editing = computed(() => this.s.canEdit() && (this.mode() === 'edit' || (this.s.current()?.status === 'gap' && this.mode() !== 'reject')));
   readonly rejecting = computed(() => this.mode() === 'reject');
   readonly error = computed(() => sqlError(this.draft()));
   readonly at = computed(() => this.s.rows().findIndex(m => m.target_column === this.s.selected()));

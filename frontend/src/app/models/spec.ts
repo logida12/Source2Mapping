@@ -12,6 +12,7 @@ export interface Mapping {
   evidence: string[]; warnings: string[]; alternatives: Alternative[];
   signals: Signals; pii: boolean; joins: string[];
   reviewer_decision: string | null; reviewer_comment: string | null;
+  reviewed_by?: string | null; reviewed_at?: string | null;
 }
 
 export interface TargetColumn { name: string; data_type: string; nullable: boolean; description: string; identity: boolean; }

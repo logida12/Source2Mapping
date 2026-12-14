@@ -16,14 +16,14 @@ const TESTS: Record<JobFilter, (j: JobSummary) => boolean> = {
   template: `
   <div class="page">
     <div class="pagehead"><h1>Jobs</h1>
-      @if (s.api.live) { <button type="button" class="btn primary" (click)="s.startNew()"><app-icon name="plus" />New job</button> }</div>
+      @if (s.api.live && s.canEdit()) { <button type="button" class="btn primary" (click)="s.startNew()"><app-icon name="plus" />New job</button> }</div>
     @if (!s.api.live) {
       <div class="card"><app-empty icon="api" heading="Server offline" text="Start the server, then reload this page." /></div>
     } @else if (s.opening() || !s.jobsLoaded()) {
       <div class="card pad stack" role="status" aria-label="Loading">@for (w of [90, 70, 80]; track w) { <div class="skel" [style.width.%]="w"></div> }</div>
     } @else if (!s.jobs().length) {
-      <div class="card"><app-empty icon="jobs" heading="Start your first mapping" text="Upload a source and a target schema. The agent matches the columns and writes the SQL.">
-        <button type="button" class="btn primary" (click)="s.startNew()"><app-icon name="plus" />New job</button></app-empty></div>
+      <div class="card"><app-empty icon="jobs" [heading]="s.canEdit() ? 'Start your first mapping' : 'No jobs yet'" [text]="s.canEdit() ? 'Upload a source and a target schema. The agent matches the columns and writes the SQL.' : 'Jobs started by a reviewer appear here.'">
+        @if (s.canEdit()) { <button type="button" class="btn primary" (click)="s.startNew()"><app-icon name="plus" />New job</button> }</app-empty></div>
     } @else {
       <div class="tiles" role="group" aria-label="Filter jobs">@for (t of tiles(); track t.id) {
         <button type="button" class="tile {{ t.tone }}" [attr.aria-pressed]="filter() === t.id" (click)="filter.set(filter() === t.id ? 'all' : t.id)">
@@ -54,7 +54,7 @@ const TESTS: Record<JobFilter, (j: JobSummary) => boolean> = {
                   @if (removing() === j.job_id) {
                     <button type="button" class="btn danger sm" (click)="s.deleteJob(j.job_id); removing.set(null)">Delete</button>
                     <button type="button" class="btn quiet sm" (click)="removing.set(null)">Keep</button>
-                  } @else {
+                  } @else if (s.canRelease()) {
                     <button type="button" class="btn quiet icon sm" title="Delete job" [attr.aria-label]="'Delete ' + j.source_table + ' to ' + j.target_table" (click)="removing.set(j.job_id)"><app-icon name="trash" /></button>
                   }</span></td></tr>
             }</tbody></table></div>

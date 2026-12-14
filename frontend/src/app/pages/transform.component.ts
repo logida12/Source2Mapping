@@ -14,7 +14,7 @@ import { IconComponent } from '../shared/icon.component';
   <div class="page">
     <div class="pagehead"><h1>Transform</h1>
       @if (s.sql()) {
-        <button type="button" class="btn quiet" title="Generate again" [disabled]="!!s.busy()" (click)="s.generate()"><app-icon name="refresh" />Redo</button>
+        @if (s.canEdit()) { <button type="button" class="btn quiet" title="Generate again" [disabled]="!!s.busy()" (click)="s.generate()"><app-icon name="refresh" />Redo</button> }
         @if (s.problems().length) { <button type="button" class="btn primary" (click)="s.go('map')">Fix mapping</button> }
         @else { <button type="button" class="btn primary" (click)="s.go('validate')">Validate<app-icon name="arrow" /></button> }
       }
@@ -23,7 +23,7 @@ import { IconComponent } from '../shared/icon.component';
       <div class="card pad stack" role="status"><div class="row"><span class="spin"></span><h2>Writing SQL…</h2></div>
         @for (w of [40, 60, 75, 50, 65]; track w) { <div class="skel" [style.width.%]="w"></div> }</div>
     } @else if (!s.spec()) {
-      <div class="card"><app-empty icon="transform" heading="No job yet" text="Run a job first."><button type="button" class="btn primary" (click)="s.startNew()">New job</button></app-empty></div>
+      <div class="card"><app-empty icon="transform" heading="No job yet" text="Open a job first."><button type="button" class="btn primary" (click)="s.go('jobs')">Jobs</button></app-empty></div>
     } @else if (s.sql()) {
       @for (p of s.problems(); track p) { <div class="banner c-bad" role="alert"><app-icon name="gap" /><span class="sql">{{ p }}</span></div> }
       <section class="card clip">
@@ -49,8 +49,8 @@ import { IconComponent } from '../shared/icon.component';
       <div class="card"><app-empty icon="warn" [heading]="s.counts().open + ' to review'" text="Decide these mappings first.">
         <button type="button" class="btn primary" (click)="s.go('map')">Review</button></app-empty></div>
     } @else {
-      <div class="card"><app-empty icon="transform" heading="Ready to generate" text="Turn the approved mappings into load SQL.">
-        <button type="button" class="btn primary" (click)="s.generate()">Generate</button></app-empty></div>
+      <div class="card"><app-empty icon="transform" heading="Ready to generate" [text]="s.canEdit() ? 'Turn the approved mappings into load SQL.' : 'A reviewer can generate the SQL now.'">
+        @if (s.canEdit()) { <button type="button" class="btn primary" (click)="s.generate()">Generate</button> }</app-empty></div>
     }
   </div>`,
 })

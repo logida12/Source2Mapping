@@ -26,6 +26,9 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
     @if (!s.api.live && !s.spec()) {
       <div class="pagehead"><h1>Discover</h1></div>
       <div class="card"><app-empty icon="api" heading="Server offline" text="Start the server, then reload this page." /></div>
+    } @else if (!s.spec() && !s.canEdit()) {
+      <div class="pagehead"><h1>Discover</h1></div>
+      <div class="card"><app-empty icon="discover" heading="No job open" text="Open one to see its columns."><button type="button" class="btn primary" (click)="s.go('jobs')">Jobs</button></app-empty></div>
     } @else if (!s.spec() || s.newJob()) {
       <!-- Hidden, not removed, while the agent runs: if a file is refused, the others are still there. -->
       <div [style.display]="s.busy() === 'job' || s.opening() ? 'none' : 'contents'">
@@ -72,7 +75,7 @@ const FIELDS = ['source_schema', 'source_sample', 'source_connection', 'source_t
     } @else {
       @let spec = s.spec()!;
       <div class="pagehead"><h1>Discover</h1>
-        <button type="button" class="btn quiet" (click)="s.startNew()"><app-icon name="plus" />New job</button>
+        @if (s.canEdit()) { <button type="button" class="btn quiet" (click)="s.startNew()"><app-icon name="plus" />New job</button> }
         <button type="button" class="btn primary" (click)="s.go('map')">Review<app-icon name="arrow" /></button>
       </div>
       <div class="tiles">

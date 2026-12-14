@@ -5,7 +5,7 @@ Angular UI ──/v1──▶ FastAPI ──▶ Agent pipeline ──▶ Spec (J
                          │         profile → match → rules → score
                          ├──▶ Review (human)  ──▶ SQL generator (per dialect)
                          ├──▶ Validation run (test load + reconcile)
-                         └──▶ Deployment (DEV / TEST / PROD, PROD needs approver)
+                         └──▶ Deployment (DEV / TEST / PROD, needs passing checks)
 Knowledge Library: approved mappings, fed back as "history" evidence.
 ```
 
